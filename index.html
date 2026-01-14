@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - Travel Kurdistan</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #3498db;
+            --bg-color: #f8f9fa;
+            --card-bg: #ffffff;
+            --text-color: #333333;
+            --text-secondary: #666666;
+            --border-radius: 12px;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            line-height: 1.6;
+            display: flex;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            background-color: var(--card-bg);
+            width: 100%;
+            max-width: 700px;
+            padding: 40px;
+            border-radius: var(--border-radius);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+        }
+
+        /* Header & Toggle Switch */
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .app-name {
+            font-size: 1.5rem;
+            font-weight: bold;
+            color: var(--primary-color);
+            margin-bottom: 20px;
+            display: block;
+        }
+
+        .toggle-container {
+            display: inline-flex;
+            background: #e9ecef;
+            padding: 4px;
+            border-radius: 25px;
+            position: relative;
+        }
+
+        .toggle-btn {
+            border: none;
+            background: transparent;
+            padding: 10px 24px;
+            font-size: 0.95rem;
+            cursor: pointer;
+            border-radius: 20px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            transition: all 0.3s ease;
+        }
+
+        .toggle-btn.active {
+            background-color: var(--card-bg);
+            color: var(--accent-color);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+
+        /* Content Styling */
+        h1 {
+            font-size: 1.8rem;
+            color: var(--primary-color);
+            margin-bottom: 10px;
+        }
+
+        .last-updated {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 30px;
+            display: block;
+        }
+
+        h2 {
+            font-size: 1.25rem;
+            color: var(--primary-color);
+            margin-top: 25px;
+            margin-bottom: 10px;
+            border-bottom: 2px solid #f1f1f1;
+            padding-bottom: 5px;
+        }
+
+        p {
+            margin-bottom: 15px;
+        }
+
+        ul {
+            margin-bottom: 15px;
+            padding-left: 20px; /* Default LTR padding */
+        }
+
+        li {
+            margin-bottom: 8px;
+        }
+
+        .contact-box {
+            background-color: #f1f8ff;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border: 1px solid #d0e3f5;
+        }
+
+        a {
+            color: var(--accent-color);
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        a:hover {
+            text-decoration: underline;
+        }
+
+        /* Kurdish Specifics (RTL) */
+        [dir="rtl"] {
+            text-align: right;
+            font-family: "Tahoma", "Arial", sans-serif; /* Fonts that handle Arabic script well */
+        }
+
+        [dir="rtl"] ul {
+            padding-left: 0;
+            padding-right: 20px;
+        }
+
+        /* Utility */
+        .hidden {
+            display: none;
+        }
+
+        /* Mobile Adjustments */
+        @media (max-width: 600px) {
+            .container {
+                padding: 25px;
+            }
+            h1 {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="header">
+            <span class="app-name">Travel Kurdistan</span>
+            <div class="toggle-container">
+                <button class="toggle-btn active" onclick="switchLanguage('en')" id="btn-en">English 🇬🇧</button>
+                <button class="toggle-btn" onclick="switchLanguage('ku')" id="btn-ku">کوردی 🇹🇯</button>
+            </div>
+        </div>
+
+        <div id="content-en">
+            <h1>Privacy Policy</h1>
+            <span class="last-updated">Last updated: January 2026</span>
+
+            <p>Travel Kurdistan respects your privacy. This app is designed to be fully usable without collecting any personal data.</p>
+
+            <h2>Information Collection</h2>
+            <p>Travel Kurdistan does <strong>not</strong> collect, store, or share any personal information.</p>
+            <ul>
+                <li>We do not require users to create accounts.</li>
+                <li>We do not ask for personal details.</li>
+            </ul>
+
+            <h2>Data Usage</h2>
+            <p>To ensure your privacy, we operate with:</p>
+            <ul>
+                <li>No analytics</li>
+                <li>No tracking</li>
+                <li>No advertising SDKs</li>
+                <li>No third-party data sharing</li>
+            </ul>
+
+            <h2>Internet Connection</h2>
+            <p>The app may require an internet connection to load content. However, no user data is transmitted or stored.</p>
+
+            <h2>Children’s Privacy</h2>
+            <p>Travel Kurdistan does not knowingly collect any data from children under the age of 13.</p>
+
+            <h2>Changes to This Policy</h2>
+            <p>This privacy policy may be updated in the future. Any changes will be posted on this page.</p>
+
+            <h2>Contact</h2>
+            <p>If you have any questions about this Privacy Policy, you can contact us at:</p>
+            <div class="contact-box">
+                📧 <a href="mailto:barhammuhamad092@gmail.com">barhammuhamad092@gmail.com</a>
+            </div>
+        </div>
+
+        <div id="content-ku" class="hidden" dir="rtl">
+            <h1>پەیامنامەی پاراستنی تایبەتمەندی</h1>
+            <span class="last-updated">دوایین نوێکردنەوە: کانوونی دووەمی ٢٠٢٦</span>
+
+            <p>ئەپەکەی <strong>Travel Kurdistan</strong> گرنگی زۆر بە پاراستنی تایبەتمەندی بەکارهێنەران دەدات. ئەم ئەپە بە شێوەیەک دروست کراوە کە هیچ زانیارییەکی تایبەتی کۆنەکاتەوە.</p>
+
+            <h2>کۆکردنەوەی زانیاری</h2>
+            <p>Travel Kurdistan:</p>
+            <ul>
+                <li>هیچ زانیارییەکی کەسی کۆنەکاتەوە</li>
+                <li>هیچ هەژمارێک پێویست ناکات</li>
+                <li>هیچ زانیارییەک نەنێردرێت</li>
+            </ul>
+
+            <h2>بەکارهێنانی زانیاری</h2>
+            <ul>
+                <li>هیچ شیکردنەوەیەکی داتاکان نییە</li>
+                <li>هیچ شوێنپێهەڵگرتنێک نییە</li>
+                <li>هیچ ڕیکلامێک نییە</li>
+                <li>هیچ هاوبەشکردنی داتا نییە</li>
+            </ul>
+
+            <h2>پەیوەندی ئینتەرنێت</h2>
+            <p>ئەگەرچی هەندێک ناوەڕۆک پێویستی بە ئینتەرنێت هەیە، بەڵام هیچ زانیارییەکی بەکارهێنەر کۆنەکاتەوە یان نەنێردرێت.</p>
+
+            <h2>پاراستنی منداڵان</h2>
+            <p>ئەم ئەپە هیچ زانیارییەکی منداڵانی ژێر ١٣ ساڵ کۆنەکاتەوە.</p>
+
+            <h2>گۆڕانکارییەکان</h2>
+            <p>هەر گۆڕانکارییەک لەم پەیامنامەیەدا لێرە بڵاودەکرێتەوە.</p>
+
+            <h2>پەیوەندی</h2>
+            <p>ئەگەر پرسیارت هەیە، دەتوانیت پەیوەندیمان پێوە بکەیت:</p>
+            <div class="contact-box">
+                📧 <a href="mailto:barhammuhamad092@gmail.com">barhammuhamad092@gmail.com</a>
+            </div>
+        </div>
+
+    </div>
+
+    <script>
+        function switchLanguage(lang) {
+            // Get content elements
+            const enContent = document.getElementById('content-en');
+            const kuContent = document.getElementById('content-ku');
+            
+            // Get button elements
+            const enBtn = document.getElementById('btn-en');
+            const kuBtn = document.getElementById('btn-ku');
+
+            if (lang === 'en') {
+                // Show English, Hide Kurdish
+                enContent.classList.remove('hidden');
+                kuContent.classList.add('hidden');
+                
+                // Update Button Styles
+                enBtn.classList.add('active');
+                kuBtn.classList.remove('active');
+            } else {
+                // Show Kurdish, Hide English
+                kuContent.classList.remove('hidden');
+                enContent.classList.add('hidden');
+                
+                // Update Button Styles
+                kuBtn.classList.add('active');
+                enBtn.classList.remove('active');
+            }
+        }
+    </script>
+</body>
+</html>
