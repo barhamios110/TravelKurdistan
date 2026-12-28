@@ -24,13 +24,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: malakam-android-test, path: room-planner/mobile/android/app/build/outputs/apk/debug/app-debug.apk }
   ios:
-    runs-on: macos-latest
+    strategy: # two kinds of Mac, because GitHub is sometimes out of one
+      fail-fast: false
+      matrix: { mac: [macos-15-intel, macos-26] }
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci && npm run build && npx cap sync ios
+      - name: Use the newest Xcode here
+        run: |
+          X=$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1); echo "$X"; sudo xcode-select -s "$X/Contents/Developer"; xcodebuild -version
       - name: Build for a real iPhone, without a signature
         run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet build
       - name: Pack the IPA
@@ -40,4 +46,4 @@ jobs:
           lipo -info out/Payload/App.app/App
           cd out && zip -qry Malakam-unsigned.ipa Payload && ls -l
       - uses: actions/upload-artifact@v4
-        with: { name: malakam-iphone-unsigned, path: room-planner/mobile/out/Malakam-unsigned.ipa }
+        with: { name: 'malakam-iphone-unsigned-${{ matrix.mac }}', path: room-planner/mobile/out/Malakam-unsigned.ipa }
