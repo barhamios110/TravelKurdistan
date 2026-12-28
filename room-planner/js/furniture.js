@@ -184,8 +184,8 @@ const MAKE = {
     for (const x of [-1, 1]) for (const z of [-1, 1]) B.put(metal('black'), box(.03, h - .03, .03, .004, 1), x * (w / 2 - .04), (h - .03) / 2, z * (d / 2 - .04));
     B.put(plain('#b9bbbf', .35, { metalness: .7 }), box(.32, .014, .22, .005, 1), -w * .12, h + .007, .02); B.put(plain('#18191d', .2), box(.32, .21, .008, .004, 1), -w * .12, h + .11, -.11, -.25);
   },
-  rug(B, { w, d, h, c }) {
-    const m = once(`rug-${c}-${(w / d).toFixed(2)}`, () => { const n = tex('linen_n'); n.repeat.set(w * 3, d * 3); return std({ map: rugTexture(c, w / d), normalMap: n, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 1 }); });
+  rug(B, { w, d, h, c, photo }) {
+    const m = photo ? photoMat(photo) : once(`rug-${c}-${(w / d).toFixed(2)}`, () => { const n = tex('linen_n'); n.repeat.set(w * 3, d * 3); return std({ map: rugTexture(c, w / d), normalMap: n, normalScale: new THREE.Vector2(1.6, 1.6), roughness: 1 }); });
     const g = new THREE.BoxGeometry(w - .1, h * .8, d); B.put(m, g, 0, h * .4 + .001, 0, 0, 0, 0, 'keep');
     const fr = []; for (let z = -d / 2 + .012; z < d / 2; z += .022) for (const s of [-1, 1]) { const q = new THREE.BoxGeometry(.055, .004, .007); q.translate(s * (w / 2 - .025), .003, z); fr.push(q); }
     B.put(plain('#d9cfb9', 1), mergeGeometries(fr), 0, 0, 0);
@@ -194,9 +194,9 @@ const MAKE = {
     const m = cloth2(c), each = w * .3; B.put(metal('brass'), cyl(.012, .012, w, 12), 0, h - .03, 0, 0, 0, Math.PI / 2); for (const s of [-1, 1]) B.put(metal('brass'), new THREE.SphereGeometry(.026, 16, 12), s * w / 2, h - .03, 0);
     for (const s of [-1, 1]) { const g = new THREE.PlaneGeometry(each, h - .06, 60, 10), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i) / h + .5, a = x / each * Math.PI * 2 * 6; P.setX(i, x * (1 - .1 * Math.sin(y * Math.PI))); P.setZ(i, Math.sin(a + s) * .035 * (1.15 - y * .4) + Math.sin(a * .37 + y * 2) * .012); } g.computeVertexNormals(); B.put(m, g, s * (w / 2 - each / 2 - .02), (h - .06) / 2 + .012, 0); }
   },
-  picture(B, { w, d, h, c }) {
+  picture(B, { w, d, h, c, photo }) {
     const m = METALS[c] ? metal(c) : wood(c), f = .025; for (const s of [-1, 1]) { B.put(m, box(f, h, d, .003, 1), s * (w - f) / 2, h / 2, 0); B.put(m, box(w, f, d, .003, 1), 0, h / 2 + s * (h - f) / 2, 0, 0, 0, 0, 'x'); }
-    B.put(once('art', () => std({ map: art(), roughness: .6 })), new THREE.PlaneGeometry(w - .04, h - .04), 0, h / 2, d * .15, 0, 0, 0, 'keep');
+    B.put(photo ? photoMat(photo) : once('art', () => std({ map: art(), roughness: .6 })), new THREE.PlaneGeometry(w - .04, h - .04), 0, h / 2, d * .15, 0, 0, 0, 'keep');
   },
   mirror(B, { w, d, h, c }) {
     const m = METALS[c] ? metal(c) : wood(c), s = new THREE.Shape(), a = new THREE.Shape(), arch = (S, x, y0, y1) => { S.moveTo(-x, y0); S.lineTo(x, y0); S.lineTo(x, y1 - x); S.absarc(0, y1 - x, x, 0, Math.PI); S.lineTo(-x, y0); };
@@ -217,9 +217,23 @@ const MAKE = {
   },
   floorlamp(B, { w, h, c }) { const m = metal(c); B.put(m, cyl(.13, .14, .025, 36), 0, .0125, 0); B.put(m, cyl(.009, .009, h - .1, 12), 0, h / 2 - .03, 0); B.put(lampGlow, new THREE.CylinderGeometry(w * .33, w * .5, .27, 40, 1, true), 0, h - .135, 0, 0, 0, 0, 'keep'); },
   pendant(B, { w, h, c }) { const m = metal(c); B.put(m, cyl(.05, .05, .025, 24), 0, h - .0125, 0); B.put(m, cyl(.004, .004, h - .2, 8), 0, h / 2 + .1, 0); const g = new THREE.SphereGeometry(w / 2, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2); g.scale(1, .8, 1); const k = METALS[c]; B.put(plain(k, .4, { side: 2, ...(c === 'brass' ? { metalness: 1 } : {}) }), g, 0, 0, 0); B.put(lampGlow, new THREE.SphereGeometry(.055, 20, 14), 0, .07, 0, 0, 0, 0, 'keep'); },
+  pouf(B, { w, d, h, c }) { const f = fabric(c, true), g = new THREE.SphereGeometry(.5, 36, 20), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i) * 2, a = Math.atan2(P.getZ(i), P.getX(i)), r = (1 - Math.abs(y) ** 4) ** .3 * (1 - .035 * Math.abs(Math.cos(a * 5))); P.setXYZ(i, Math.cos(a) * r * w / 2, y * h / 2, Math.sin(a) * r * d / 2); } g.computeVertexNormals(); B.put(f, g, 0, h / 2, 0); B.put(fabric('sand'), new THREE.SphereGeometry(.03, 14, 8), 0, h - .005, 0); },
+  sidetable(B, { w, d, h, c }) { const top = cyl(.5, .5, .028, 48); top.scale(w, 1, d); B.put(wood(c), top, 0, h - .014, 0, 0, 0, 0, 'x'); for (let i = 0; i < 3; i++) { const a = i * 2.094; B.put(metal('black'), cyl(.009, .009, h, 10), Math.sin(a) * w * .33, h / 2 - .014, Math.cos(a) * d * .33, Math.cos(a) * -.08, 0, Math.sin(a) * .08); } B.put(plain('#3f5a57', .4), cyl(.035, .05, .15, 22), w * .1, h + .075, 0); },
+  roundtable(B, { w, d, h, c }) { const top = cyl(.5, .485, .035, 64); top.scale(w, 1, d); B.put(wood(c), top, 0, h - .0175, 0, 0, 0, 0, 'x'); B.put(wood(c), cyl(.045, .06, h - .06, 28), 0, h / 2, 0); const f = cyl(.24, .27, .03, 48); B.put(wood(c), f, 0, .015, 0, 0, 0, 0, 'x'); B.put(plain('#e9e5dc', .35), cyl(.13, .07, .06, 32), 0, h + .03, 0); for (const [x, z] of [[-.04, .02], [.05, 0], [0, -.05]]) B.put(plain('#c98a2f', .5), new THREE.SphereGeometry(.04, 14, 10), x, h + .075, z); },
+  clock(B, { w, d, h, c }) { const m = METALS[c] ? metal(c) : wood(c), r = Math.min(w, h) / 2; B.put(m, new THREE.TorusGeometry(r - .014, .014, 12, 56), 0, h / 2, 0); B.put(plain('#f1ede4', .5), cyl(r - .014, r - .014, d * .6, 48), 0, h / 2, -d * .2, Math.PI / 2); for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; B.put(plain('#2a2623'), box(i % 3 ? .005 : .009, .028, .004, .001, 1), Math.sin(a) * r * .78, h / 2 + Math.cos(a) * r * .78, d * .12, 0, 0, -a); } for (const [a, L, t] of [[-1.05, .5, .011], [1.05, .72, .007]]) B.put(plain('#2a2623'), box(t, r * L, .004, .001, 1), Math.sin(a) * r * L / 2, h / 2 + Math.cos(a) * r * L / 2, d * .14, 0, 0, -a); },
+  crib(B, { w, d, h, c }) {
+    const m = wood(c), y = .3; for (const x of [-1, 1]) for (const z of [-1, 1]) B.put(m, box(.045, h, .045, .01, 1), x * (w / 2 - .023), h / 2, z * (d / 2 - .023));
+    for (const z of [-1, 1]) { for (const q of [y - .04, h - .06]) B.put(m, box(w - .08, .04, .028, .006, 1), 0, q, z * (d / 2 - .023), 0, 0, 0, 'x'); const n = Math.round(w / .09); for (let i = 1; i < n; i++) B.put(m, cyl(.007, .007, h - y - .02, 8), -w / 2 + w * i / n, (h + y) / 2 - .05, z * (d / 2 - .023)); }
+    for (const x of [-1, 1]) { for (const q of [y - .04, h - .06]) B.put(m, box(.028, .04, d - .08, .006, 1), x * (w / 2 - .023), q, 0, 0, 0, 0, 'z'); const n = Math.round(d / .09); for (let i = 1; i < n; i++) B.put(m, cyl(.007, .007, h - y - .02, 8), x * (w / 2 - .023), (h + y) / 2 - .05, -d / 2 + d * i / n); }
+    B.put(plain('#ece8e0', .95), box(w - .07, .12, d - .07, .04, 3), 0, y + .05, 0); B.put(fabric('sand', true), box(w * .5, .05, d - .06, .022, 3, 4, .01), w * .18, y + .125, 0); B.put(plain('#ece8e0', .95), box(.2, .07, .34, .03, 3, 4, .02), -w / 2 + .18, y + .14, 0);
+  },
+  heater(B, { w, d, h, c }) { const m = metal(c); B.put(m, box(w, h - .1, d, .03, 3), 0, h / 2 + .05, 0); for (const x of [-1, 1]) for (const z of [-1, 1]) B.put(plain('#1d1d20', .5), cyl(.018, .014, .1, 12), x * (w / 2 - .07), .05, z * (d / 2 - .07)); B.put(plain('#1a1412', .6), box(w * .74, h * .42, .012, .012, 2), 0, h * .56, d / 2 + .001); for (let i = 0; i < 4; i++) B.put(once('glow', () => std({ color: '#ff8a3c', emissive: '#ff5a14', emissiveIntensity: 1.1, roughness: .6 })), box(w * .64, .02, .01, .005, 1), 0, h * (.42 + i * .092), d / 2 + .006); for (const s of [-1, 1]) B.put(plain('#c9c6bf', .3), cyl(.022, .022, .03, 20), s * w * .2, h * .24, d / 2 + .01, Math.PI / 2); },
+  fridge(B, { w, d, h, c }) { const m = plain(c === 'black' ? '#2b2c30' : '#e9eae8', .32, c === 'black' ? { metalness: .3 } : {}); B.put(plain('#a9aaa8', .6), box(w - .01, h - .03, d - .06, .01, 1), 0, h / 2 + .015, -.03); const k = h * .3; B.put(m, box(w, k - .008, .06, .02, 3), 0, h - k / 2, d / 2 - .03); B.put(m, box(w, h - k - .04, .06, .02, 3), 0, (h - k) / 2 + .016, d / 2 - .03); for (const [y, L] of [[h - k + .16, .2], [h - k - .24, .36]]) B.put(metal('black'), box(.018, L, .025, .006, 1), -w / 2 + .06, y, d / 2 + .012); },
   ac(B, { w, d, h }) { const m = plain('#efefec', .35); B.put(m, box(w, h, d, .035, 3), 0, h / 2, 0); B.put(plain('#55585c', .6), box(w - .1, .03, .01, .004, 1), 0, .05, d / 2 - .012, .5); B.put(plain('#d5d6d4', .5), box(w - .06, .004, .006, .001, 1), 0, h * .42, d / 2); },
 };
-export function buildItem(kind, w, d, h, color) { const B = new Build(); MAKE[kind](B, { w, d, h, c: color }); return B.done(); }
+// a shop's own photo printed on its carpet or picture
+const photoMat = u => once('ph-' + u.length + u.slice(-60), () => { const t = TL.load(u, () => onTexture()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return std({ map: t, roughness: .9 }); });
+export function buildItem(kind, w, d, h, color, photo) { const B = new Build(); MAKE[kind](B, { w, d, h, c: color, photo }); return B.done(); }
 export { METALS, WOODS, RUGS };
 
 // ---------- drawn textures ----------

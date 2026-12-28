@@ -1,23 +1,25 @@
 import * as V from './view.js';
-import { KINDS, PRODUCTS, GROUPS, FLOORS, PAINTS, PAINT_PRICE, FABRICS, WOODS, METALS, RUGS, swatch } from './catalog.js';
-import { t, lang, setLang, nameOf, num } from './i18n.js';
+import { KINDS, PRODUCTS, GROUPS, FLOORS, PAINTS, PAINT_PRICE, SETS, FABRICS, WOODS, METALS, RUGS, swatch } from './catalog.js';
+import { t, lang, setLang, nameOf, num, LANGS } from './i18n.js';
+import * as N from './online.js';
 
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-const load = (k, d) => { try { return JSON.parse(localStorage.getItem('room.' + k)) ?? d; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem('room.' + k, JSON.stringify(v)); } catch { /* private mode: keep going without saving */ } };
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem('room.' + k)) ?? d; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem('room.' + k, JSON.stringify(v)); return true; } catch { return false; } };
 const uid = () => Math.random().toString(36).slice(2, 9), clone = o => JSON.parse(JSON.stringify(o)), clamp = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v));
 
 // ---------- data ----------
 const set = { lang: 'en', cur: 'IQD', rate: 1400, extras: true, ...load('settings', {}) };
 let shop = load('shop', null) || { name: '', phone: '', products: clone(PRODUCTS) };
-const P = sku => shop.products.find(p => p.sku === sku);
+let show = null, stash = null, bag = [];
+const P = sku => shop.products.find(p => p.sku === sku) || st?.kept?.[sku] || PRODUCTS.find(p => p.sku === sku);
 const it = (sku, o) => ({ id: uid(), sku, color: P(sku)?.colors[0], x: 0, z: 0, r: 0, ...o });
 function blank(w, l, h) {
-  const s = { name: '', w, l, h, wall: PAINTS[0], floor: 'laminate', budget: 0, openings: [], items: [] };
+  const s = { name: '', w, l, h, wall: PAINTS[0], floor: 'laminate', budget: 0, openings: [], items: [], kept: {} };
   s.openings.push({ id: uid(), type: 'window', wall: 3, u: 0, w: Math.min(1.5, l - .6), h: 1.35, sill: .85 }, { id: uid(), type: 'door', wall: 1, u: l / 2 - .65, w: .9, h: 2.05, sill: 0 });
   return s;
 }
 function furnished(w, l, h) {
-  const s = blank(w, l, h); st = s; const add = (sku, color, place) => { const i = P(sku) && P(sku).on ? it(sku) : null; if (!i) return; if (color && P(sku).colors.includes(color)) i.color = color; if (place) place(i); if (!fits(i) || problems(i).length) { if (!autoPlace(i) || problems(i).length) return; } s.items.push(i); };
+  const s = blank(w, l, h); st = s; const add = (sku, color, place) => { const i = P(sku) ? it(sku) : null; if (!i) return; if (color && P(sku).colors.includes(color)) i.color = color; if (place) place(i); if (!fits(i) || problems(i).length) { if (!autoPlace(i) || problems(i).length) return; } s.items.push(i); };
   const big = w * l;
   add(w >= 3 ? 'sofa3' : 'sofa2', 'olive', i => { i.x = 0; i.z = -l / 2 + size(i).d / 2 + .02; });
   add(big > 8 ? 'rug' : 'rugS', 'red', i => { i.x = 0; i.z = .1; }); add('coffee', 'walnut', i => { i.x = 0; i.z = -l / 2 + 1.55; });
@@ -34,6 +36,7 @@ const K = i => KINDS[size(i).kind];
 const half = i => { const p = size(i), c = Math.abs(Math.cos(i.r)), s = Math.abs(Math.sin(i.r)); return [c * p.w / 2 + s * p.d / 2, s * p.w / 2 + c * p.d / 2]; };
 const fits = i => { const p = size(i), k = K(i).place; if (p.h > st.h + .001) return false; if (k === 'wall') return p.w <= V.wallLen(st, i.wall ?? 0); if (k === 'window') return true; const [a, b] = half(i); return 2 * a <= st.w + .001 && 2 * b <= st.l + .001; };
 const winOf = i => st.openings.find(o => o.id === i.win);
+const floorItem = i => ['floor', 'flat'].includes(K(i).place);
 function pose(i) { // where the item really stands
   const p = size(i), k = K(i).place;
   if (k === 'wall') { const [x, z] = V.onWall(st, i.wall, i.u, p.d / 2 + .004); return { x, z, y: i.y, r: V.wallR[i.wall], h: p.h, wall: i.wall }; }
@@ -58,7 +61,7 @@ const doorRect = o => { const [x, z] = V.onWall(st, o.wall, o.u, .35); return { 
 function problems(i, quick) {
   const out = [], p = size(i), k = K(i).place; if (!fits(i)) out.push('tooBig');
   if (k === 'floor') {
-    const A = rects(i); if (st.items.some(j => j.id !== i.id && K(j).place === 'floor' && rects(j).some(b => A.some(a => hit(a, b))))) out.push('overlap'); if (quick && out.length) return out;
+    const A = rects(i); if (st.items.some(j => j.id !== i.id && K(j).place === 'floor' && rects(j).some(b => A.some(a => hit(a, b))))) out.push('overlap'); if (!out.length) for (const j of st.items) if (K(j).place === 'wall' && p.h > j.y + .03) { const q = pose(j), v = size(j); if (A.some(a => hit(a, { x: q.x, z: q.z, w: v.w, d: v.d, r: q.r }))) { out.push('overlap'); break; } } if (quick && out.length) return out;
     if (st.openings.some(o => !o.sill && A.some(a => hit(a, doorRect(o))))) out.push('blocks');
     if (KINDS[p.kind].back) for (const o of st.openings) if (o.sill && p.h > o.sill + .12) { const [x, z] = V.onWall(st, o.wall, o.u, .1); if (A.some(a => hit(a, { x, z, w: o.w, d: .2, r: V.wallR[o.wall] }))) { out.push('tallWin'); break; } }
   } else if (k === 'wall') {
@@ -76,16 +79,18 @@ function autoPlace(i) {
     if (near) { const w = V.wallR.findIndex(r => Math.abs(Math.cos(r - near.r) - 1) < .01); if (w >= 0) { i.wall = w; i.u = V.toU(w, near.x, near.z); if (ok()) return true; order.unshift(w); } }
     for (const w of order) { i.wall = w; const L = V.wallLen(st, w) / 2; for (let d = 0; d <= L; d += .1) for (const s of [1, -1]) { i.u = d * s; if (ok() && Math.abs(i.u - d * s) < .06) return true; } } return false;
   }
-  if (p.kind === 'chair') for (const T of st.items.filter(j => ['table', 'desk'].includes(size(j).kind))) { const q = size(T), n = Math.max(1, Math.floor(q.w / .62)); for (const side of q.kind === 'desk' ? [1] : [1, -1]) for (let a = 0; a < n; a++) { const lx = (a - (n - 1) / 2) * (q.w / n), lz = side * (q.d / 2 + p.d / 2 + .03), c = Math.cos(T.r), s = Math.sin(T.r); const X = T.x + c * lx + s * lz, Z = T.z - s * lx + c * lz; i.x = X; i.z = Z; i.r = T.r + (side > 0 ? Math.PI : 0); if (ok() && Math.hypot(i.x - X, i.z - Z) < .05) return true; } }
+  if (p.kind === 'chair') for (const T of st.items.filter(j => ['table', 'desk', 'roundtable'].includes(size(j).kind))) { const q = size(T), n = Math.max(1, Math.floor(q.w / .62)); for (const side of q.kind === 'desk' ? [1] : [1, -1]) for (let a = 0; a < n; a++) { const lx = (a - (n - 1) / 2) * (q.w / n), lz = side * (q.d / 2 + p.d / 2 + .03), c = Math.cos(T.r), s = Math.sin(T.r); const X = T.x + c * lx + s * lz, Z = T.z - s * lx + c * lz; i.x = X; i.z = Z; i.r = T.r + (side > 0 ? Math.PI : 0); if (ok() && Math.hypot(i.x - X, i.z - Z) < .05) return true; } }
+  if (p.kind === 'chair') for (const T of st.items.filter(j => ['table', 'roundtable'].includes(size(j).kind))) for (const e of [1, -1]) { const D = size(T).w / 2 + p.d / 2 + .03, X = T.x + Math.cos(T.r) * D * e, Z = T.z - Math.sin(T.r) * D * e; i.x = X; i.z = Z; i.r = T.r - e * Math.PI / 2; if (ok() && Math.hypot(i.x - X, i.z - Z) < .05) return true; }
+  if (['nightstand', 'sidetable'].includes(p.kind)) for (const T of st.items.filter(j => (p.kind === 'nightstand' ? ['bed'] : ['sofa', 'armchair', 'bed']).includes(size(j).kind))) for (const e of [-1, 1]) { const q = size(T), lx = e * (q.w / 2 + p.w / 2 + .04), lz = -q.d / 2 + p.d / 2 + .02, c = Math.cos(T.r), s = Math.sin(T.r), X = T.x + c * lx + s * lz, Z = T.z - s * lx + c * lz; i.x = X; i.z = Z; i.r = T.r; if (ok() && Math.hypot(i.x - X, i.z - Z) < .05) return true; }
   if (p.kind === 'coffee') { const s = st.items.find(j => ['sofa', 'corner'].includes(size(j).kind)); if (s) { const D = size(s).d / 2 + p.d / 2 + .38; i.r = s.r; i.x = s.x + Math.sin(s.r) * D; i.z = s.z + Math.cos(s.r) * D; if (ok()) return true; } }
-  if (k.back || ['armchair', 'plant', 'floorlamp'].includes(p.kind)) for (const w of [0, 3, 1, 2]) { i.r = V.wallR[w]; const L = V.wallLen(st, w) / 2, edge = !k.back; for (let d = 0; d <= L; d += .08) for (const s of [1, -1]) { const u = edge ? (L - p.w / 2 - .05 - d) * s : d * s;[i.x, i.z] = V.onWall(st, w, u, p.d / 2 + .01); if (ok() && !problems(i).length && Math.abs(V.toU(w, i.x, i.z) - u) < .06) return true; } }
+  if (k.back || ['armchair', 'plant', 'floorlamp', 'sidetable', 'pouf'].includes(p.kind)) for (const w of [0, 3, 1, 2]) { i.r = V.wallR[w]; const L = V.wallLen(st, w) / 2, edge = !k.back; for (let d = 0; d <= L; d += .08) for (const s of [1, -1]) { const u = edge ? (L - p.w / 2 - .05 - d) * s : d * s;[i.x, i.z] = V.onWall(st, w, u, p.d / 2 + .01); if (ok() && !problems(i).length && Math.abs(V.toU(w, i.x, i.z) - u) < .06) return true; } }
   let best = null; for (const r of [i.r, i.r + Math.PI / 2]) { i.r = r; for (let x = -st.w / 2; x <= st.w / 2; x += .15) for (let z = -st.l / 2; z <= st.l / 2; z += .15) { i.x = x; i.z = z; if (ok()) { const q = problems(i).length * 9 + Math.hypot(i.x, i.z); if (!best || q < best.q) best = { q, x: i.x, z: i.z, r }; } } }
   if (best) { Object.assign(i, { x: best.x, z: best.z, r: best.r }); return true; } i.x = i.z = 0; i.r = 0; settle(i); return true;
 }
 
 // ---------- saving, undo ----------
-function commit() { const j = JSON.stringify(st); if (j === mark) return; undoS.push(mark); if (undoS.length > 60) undoS.shift(); redoS = []; mark = j; store(); render(); }
-function store() { rooms[cur] = st; save('rooms', rooms); save('current', cur); }
+function commit() { if (show) return; const j = JSON.stringify(st); if (j === mark) return; undoS.push(mark); if (undoS.length > 60) undoS.shift(); redoS = []; mark = j; store(); render(); }
+function store() { if (show) return; const used = new Set(st.items.map(i => i.sku)); st.kept = Object.fromEntries([...used].map(k => [k, P(k)]).filter(e => e[1] && !PRODUCTS.some(p => p.sku === e[0] && !shop.products.includes(p) && e[1] === p))); rooms[cur] = st; save('rooms', rooms); save('current', cur); }
 function step(a, b) { if (!a.length) return; b.push(mark); mark = a.pop(); st = JSON.parse(mark); sel = null; store(); draw3d(true); render(); }
 function open(id) { cur = id; st = rooms[id]; mark = JSON.stringify(st); undoS = []; redoS = []; sel = null; draw3d(true, true); render(); store(); }
 
@@ -93,7 +98,7 @@ function open(id) { cur = id; st = rooms[id]; mark = JSON.stringify(st); undoS =
 function draw3d(room, refit) {
   st.items = st.items.filter(i => P(i.sku) && (K(i).place !== 'window' || winOf(i)));
   if (room) V.setRoom(st, refit);
-  V.syncItems(st.items.map(i => { const p = size(i), q = pose(i), w = q.w || p.w; return { id: i.id, key: [p.kind, w, p.d, q.h, i.color].join(), kind: p.kind, w, d: p.d, h: q.h, color: i.color, x: q.x, y: q.y, z: q.z, r: q.r, wall: q.wall }; }));
+  V.syncItems(st.items.map(i => { const p = size(i), q = pose(i), w = q.w || p.w; return { id: i.id, key: [p.kind, w, p.d, q.h, i.color, p.photo?.length].join(), kind: p.kind, w, d: p.d, h: q.h, color: i.color, photo: p.photo, x: q.x, y: q.y, z: q.z, r: q.r, wall: q.wall }; }));
   outline();
 }
 const picked = () => sel && (sel.type === 'item' ? st.items : st.openings).find(o => o.id === sel.id);
@@ -112,14 +117,14 @@ function pointers() {
     pts.set(e.pointerId, e); $('#hint').hidden = true; if (document.activeElement?.blur) document.activeElement.blur();
     if (pts.size > 1) { if (drag) drop(); tap = null; V.orbitOn(true); return; }
     const h = V.pick(e.clientX, e.clientY); tap = { x: e.clientX, y: e.clientY, h, t: performance.now() };
-    const same = h && sel && h.id === sel.id; if (h && (same || (e.pointerType === 'mouse' && e.button === 0))) { V.orbitOn(false); if (!same) select(h); c.setPointerCapture(e.pointerId); start(e); }
+    const same = h && sel && h.id === sel.id; if (h && (same || (e.pointerType === 'mouse' && e.button === 0 && V.getMode() !== 'inside')) && !show) { V.orbitOn(false); if (!same) select(h); c.setPointerCapture(e.pointerId); start(e); }
   }, true);
   c.addEventListener('pointermove', e => {
     const p = pts.get(e.pointerId); if (!p) { if (e.pointerType === 'mouse') c.style.cursor = V.pick(e.clientX, e.clientY) ? 'grab' : ''; return; }
     if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 7) { tap = null; if (drag) drag.on = true; }
     if (drag?.on) move(e); else if (!drag && V.getMode() === 'inside' && pts.size === 1 && !tap) V.turn(e.clientX - p.clientX, e.clientY - p.clientY); pts.set(e.pointerId, e);
   });
-  const up = e => { pts.delete(e.pointerId); if (drag) drop(); V.orbitOn(true); if (tap && e.type === 'pointerup' && performance.now() - tap.t < 600) { if (tap.h) select(tap.h); else if (sel) select(null); else if (V.getMode() === 'inside') { const p = V.planePoint(e.clientX, e.clientY); if (p) V.walkTo(...p); } } tap = null; };
+  const up = e => { pts.delete(e.pointerId); if (drag) drop(); V.orbitOn(true); if (tap && e.type === 'pointerup' && performance.now() - tap.t < 600) { if (tap.h) select(tap.h); else if (sel) select(null); else if (V.getMode() === 'inside') { const p = V.planePoint(e.clientX, e.clientY); if (p) goal = p; } } tap = null; };
   c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
 }
 function start(e) {
@@ -146,8 +151,8 @@ function drop() { if (drag?.on) commit(); drag = null; }
 const clash = o => st.openings.some(q => q !== o && q.wall === o.wall && Math.abs(q.u - o.u) < (q.w + o.w) / 2 + .1);
 
 function addItem(sku) {
-  const i = it(sku); if (!autoPlace(i)) return toast(t(K(i).place === 'window' ? 'needWindow' : fits(i) ? 'noSpace' : 'tooBig')); if (!fits(i)) toast(t('tooBig'));
-  st.items.push(i); sel = { type: 'item', id: i.id }; draw3d(); commit(); bar();
+  const i = it(sku), ahead = V.getMode() === 'inside' && floorItem(i) && placeAhead(i); if (!ahead && !autoPlace(i)) return toast(t(K(i).place === 'window' ? 'needWindow' : fits(i) ? 'noSpace' : 'tooBig')); if (!fits(i)) toast(t('tooBig'));
+  st.items.push(i); sel = { type: 'item', id: i.id }; draw3d(); commit(); bar(); if (V.getMode() === 'inside') { document.body.classList.add('min'); faceItem(i); }
 }
 function addOpening(type) {
   const o = { id: uid(), type, u: 0, ...(type === 'door' ? { w: .9, h: Math.min(2.05, st.h - .15), sill: 0 } : { w: 1.2, h: Math.min(1.35, st.h - 1), sill: .85 }) };
@@ -161,7 +166,7 @@ function resizeRoom(w, l, h) {
 }
 
 // ---------- money ----------
-const fmt = q => set.cur === 'USD' ? '$' + Math.round(q / set.rate).toLocaleString('en-US') : Math.round(q).toLocaleString('en-US') + (lang === 'ckb' ? ' د.ع' : ' IQD');
+const fmt = q => set.cur === 'USD' ? '$' + Math.round(q / set.rate).toLocaleString('en-US') : Math.round(q).toLocaleString('en-US') + (lang === 'en' ? ' IQD' : ' د.ع');
 function bill() {
   const m = new Map(); for (const i of st.items) { const p = P(i.sku); if (!p) continue; const e = m.get(p.sku) || { p, n: 0 }; e.n++; m.set(p.sku, e); }
   const L = [...m.values()].map(e => ({ name: nameOf(e.p), n: e.n, unit: e.p.price, sum: e.p.price * e.n, ex: e.p.ex, sku: e.p.sku }));
@@ -172,11 +177,11 @@ function listText() { const b = bill(); return [`${st.name || t('myRoom')}, ${st
 
 // ---------- interface ----------
 let toastT; function toast(m) { const e = $('#toast'); e.textContent = m; e.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { e.hidden = true; }, 2800); }
-const pics = {}; const picKey = p => [p.kind, p.w, p.d, p.h, p.colors[0]].join();
-const card = p => `<button class="card" data-add="${esc(p.sku)}"><img alt="" ${pics[picKey(p)] ? `src="${pics[picKey(p)]}"` : ''} data-pic="${esc(picKey(p))}"><b>${esc(nameOf(p))}</b><span class="dim" dir="ltr">${Math.round(p.w * 100)} × ${Math.round(p.d * 100)} × ${Math.round(p.h * 100)} cm</span><span class="price">${fmt(p.price)}${p.ex ? ` <i>${t('exTag')}</i>` : ''}</span></button>`;
+const pics = {}; const picKey = p => [p.kind, p.w, p.d, p.h, p.colors[0], p.photo?.length].join();
+const card = p => `<button class="card" data-add="${esc(p.sku)}"><img alt="" draggable="false" ${p.photo ? `src="${esc(p.photo)}"` : pics[picKey(p)] ? `src="${pics[picKey(p)]}"` : ''} data-pic="${p.photo ? '' : esc(picKey(p))}"><b>${esc(nameOf(p))}</b>${p.sn ? `<span class="from">${esc(p.sn)}</span>` : ''}<span class="dim" dir="ltr">${Math.round(p.w * 100)} × ${Math.round(p.d * 100)} × ${Math.round(p.h * 100)} cm</span><span class="price">${fmt(p.price)}${p.ex ? ` <i>${t('exTag')}</i>` : ''}</span></button>`;
 function thumbs() { for (const p of shop.products) { const k = picKey(p); if (k in pics) continue; pics[k] = ''; V.queueThumb({ ...p }, p.colors[0], u => { pics[k] = u; document.querySelectorAll('[data-pic]').forEach(e => { if (e.dataset.pic === k) e.src = u; }); }); } }
-function itemsTab() { $('#t-items').innerHTML = `<input id="q" type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(query)}"><div class="chips">${['all', ...GROUPS].map(g => `<button data-group="${g}" aria-pressed="${g === group}">${t(g)}</button>`).join('')}</div><div id="grid"></div>`; grid(); }
-function grid() { const q = query.trim().toLowerCase(), L = shop.products.filter(p => p.on && (group === 'all' || p.group === group) && (!q || (p.name.en + ' ' + p.name.ckb).toLowerCase().includes(q))); $('#grid').innerHTML = L.map(card).join('') || `<p class="mute">${t('noItems')}</p>`; }
+function itemsTab() { $('#t-items').innerHTML = `${shops.length ? `<label class="pickshop">${t('from')}<select id="shopsel">${[['', t('allShops')], ...shops.map(s => [s.id, s.name + (s.city ? ', ' + s.city : '')]), ['ex', t('examples')]].map(([v, n]) => `<option value="${esc(v)}" ${v === from ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>` : ''}<div class="row big"><button class="btn main" id="furnish">${t('furnish')}</button><button class="btn" id="showroom">${t('showroom')}</button></div><div class="chips"><input id="q" type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(query)}">${['all', ...GROUPS].map(g => `<button data-group="${g}" aria-pressed="${g === group}">${t(g)}</button>`).join('')}</div><p class="mute tip">${t('dragTip')}</p><div id="grid"></div>`; grid(); }
+function grid() { const q = query.trim().toLowerCase(), L = shop.products.filter(p => p.on && (group === 'all' || p.group === group) && (!q || (p.name.en + ' ' + p.name.ckb + ' ' + nameOf(p) + ' ' + (p.sn || '')).toLowerCase().includes(q))); $('#grid').innerHTML = L.map(card).join('') || `<p class="mute">${t('noItems')}</p>`; }
 const sw = (c, on, d) => `<button class="sw" style="--c:${esc(c)}" ${d} aria-pressed="${on}" aria-label="${esc(d.split('"')[1] || c)}"></button>`;
 function roomTab() {
   const f = (k, v, a) => `<label>${t(k)}<span class="unit"><input id="r-${a}" data-size="${a}" inputmode="decimal" value="${v}" dir="ltr"><em>${t('m')}</em></span></label>`;
@@ -189,50 +194,204 @@ function roomTab() {
 function costTab() {
   const b = bill(), left = st.budget - b.total, wa = 'https://wa.me/' + (shop.phone || '').replace(/\D/g, '') + '?text=' + encodeURIComponent(listText());
   $('#t-list').innerHTML = `<p class="sum"><span>${t('total')}</span><b>${fmt(b.total)}</b></p>${b.ex ? `<p class="note">${t('example')}</p>` : ''}
-  <label>${t('budget')}<span class="unit"><input id="budget" inputmode="numeric" dir="ltr" value="${st.budget ? (set.cur === 'USD' ? Math.round(st.budget / set.rate) : st.budget).toLocaleString('en-US') : ''}"><em>${set.cur === 'USD' ? '$' : lang === 'ckb' ? 'د.ع' : 'IQD'}</em></span></label>
+  <label>${t('budget')}<span class="unit"><input id="budget" inputmode="numeric" dir="ltr" value="${st.budget ? (set.cur === 'USD' ? Math.round(st.budget / set.rate) : st.budget).toLocaleString('en-US') : ''}"><em>${set.cur === 'USD' ? '$' : lang === 'en' ? 'IQD' : 'د.ع'}</em></span></label>
   ${st.budget ? `<div class="bar ${left < 0 ? 'bad' : ''}"><i style="width:${Math.min(100, b.total / st.budget * 100)}%"></i></div><p class="mute"><bdi>${fmt(Math.abs(left))}</bdi> ${t(left < 0 ? 'over' : 'left')}</p>` : ''}
   <ul class="bill">${b.L.map(l => `<li><span><b>${esc(l.name)}</b><small>${l.area ? `<bdi>${l.area.toFixed(1)} m²</bdi> × ` : l.n > 1 ? `${l.n} × ` : ''}<bdi>${fmt(l.unit)}</bdi></small></span><bdi>${fmt(l.sum)}</bdi></li>`).join('') || `<li class="mute">${t('empty')}</li>`}</ul>
   <label class="check"><input type="checkbox" id="extras" ${set.extras ? 'checked' : ''}>${t('include')}</label>
   <label>${t('rate')}<input id="rate" inputmode="numeric" dir="ltr" value="${set.rate}"></label>
-  <div class="acts"><a class="btn main" href="${esc(wa)}" target="_blank" rel="noopener">${t('whatsapp')}</a><button class="btn" id="copy">${t('copy')}</button><button class="btn" id="pic">${t('picture')}</button></div><textarea id="plain" readonly hidden rows="8"></textarea>`;
+ <div class="acts">${N.online ? sellers().map(s => `<button class="btn main" data-req="${esc(s.id)}">${esc(t('request', { s: s.name }))}</button>`).join('') : ''}<a class="btn main" href="${esc(wa)}" target="_blank" rel="noopener">${t('whatsapp')}</a><button class="btn" id="copy">${t('copy')}</button><button class="btn" id="pic">${t('picture')}</button>${N.online ? `<button class="btn" id="share">${t('shareRoom')}</button>` : ''}</div><textarea id="plain" readonly hidden rows="8"></textarea>`;
 }
 function bar() {
   const o = picked(), b = $('#bar'); b.hidden = !o; document.body.classList.toggle('sel', !!o); if (!o) return; const B = (a, k, ic) => `<button data-act="${a}" title="${t(k)}" aria-label="${t(k)}"><svg viewBox="0 0 24 24"><path d="${ic}"/></svg></button>`;
   const ok = `<button class="btn main ok" data-act="ok">${t('done')}</button>`;
-  const I = { rot: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', bit: 'M4 20h16M4 20 16 7M12 20a9 9 0 0 0-2.4-5.8', dup: 'M8 8h12v12H8zM4 16V4h12', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', less: 'M5 12h14', more: 'M5 12h14M12 5v14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6' };
+  const I = { rot: 'M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5', bit: 'M4 20h16M4 20 16 7M12 20a9 9 0 0 0-2.4-5.8', dup: 'M8 8h12v12H8zM4 16V4h12', del: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13', swap: 'M4 8h14l-4-4M20 16H6l4 4', less: 'M5 12h14', more: 'M5 12h14M12 5v14', up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6' };
+  if (show) { const p = size(o); b.innerHTML = `<div class="who"><b>${esc(nameOf(p))}</b><bdi>${fmt(p.price)}</bdi><span class="mute" dir="ltr">${Math.round(p.w * 100)} × ${Math.round(p.d * 100)} × ${Math.round(p.h * 100)} cm</span></div>${p.colors.length > 1 ? `<div class="sws">${p.colors.map(c => sw(swatch(c), c === o.color, `data-color="${esc(c)}"`)).join('')}</div>` : ''}${show.own ? '' : `<button class="btn main" data-act="bag">${t('toRoom')}</button>`}<button class="btn" data-act="ok">${t('close')}</button>`; return; }
   if (sel.type === 'open') b.innerHTML = `<div class="who"><b>${t(o.type)}</b><bdi>${Math.round(o.w * 100)} × ${Math.round(o.h * 100)} cm</bdi></div><div class="tools">${B('less', 'narrower', I.less)}${B('more', 'wider', I.more)}${B('del', 'remove', I.del)}</div>${ok}`;
-  else { const p = size(o), k = K(o).place, f = k === 'floor' || k === 'flat'; b.innerHTML = `<div class="who"><b>${esc(nameOf(p))}</b><bdi>${fmt(p.price)}</bdi></div>${p.colors.length > 1 ? `<div class="sws">${p.colors.map(c => sw(swatch(c), c === o.color, `data-color="${esc(c)}"`)).join('')}</div>` : ''}<div class="tools">${f ? B('rot', 'rotate', I.rot) + B('bit', 'turnLittle', I.bit) : ''}${k === 'wall' ? B('up', 'up', I.up) + B('down', 'down', I.down) : ''}${k === 'window' ? '' : B('dup', 'duplicate', I.dup)}${B('del', 'remove', I.del)}</div>${ok}`; }
+  else { const p = size(o), k = K(o).place, f = k === 'floor' || k === 'flat'; b.innerHTML = `<div class="who"><b>${esc(nameOf(p))}</b><bdi>${fmt(p.price)}</bdi></div>${p.colors.length > 1 ? `<div class="sws">${p.colors.map(c => sw(swatch(c), c === o.color, `data-color="${esc(c)}"`)).join('')}</div>` : ''}<div class="tools">${f ? B('rot', 'rotate', I.rot) + B('bit', 'turnLittle', I.bit) : ''}${k === 'wall' ? B('up', 'up', I.up) + B('down', 'down', I.down) : ''}${others(p).length ? B('swap', 'swap', I.swap) : ''}${k === 'window' ? '' : B('dup', 'duplicate', I.dup)}${B('del', 'remove', I.del)}</div>${ok}`; }
 }
 function render() {
   document.documentElement.lang = lang; document.documentElement.dir = t('dir'); document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.l)); e.title = t(e.dataset.l); });
-  $('#lang').textContent = lang === 'en' ? 'کوردی' : 'English'; $('#cur').textContent = set.cur === 'IQD' ? 'USD' : 'IQD'; $('#undo').disabled = !undoS.length; $('#redo').disabled = !redoS.length;
-  $('#total b').textContent = fmt(bill().total); $('#daynight').textContent = t(V.isNight() ? 'day' : 'night');
+  for (const e of document.querySelectorAll('.lang')) e.value = lang; $('#cur').textContent = set.cur === 'IQD' ? 'USD' : 'IQD'; $('#undo').disabled = !undoS.length; $('#redo').disabled = !redoS.length;
+  if (show) { $('#bagn').textContent = bag.length ? t('inBag', { n: bag.length }) : ''; bar(); return; } $('#total b').textContent = fmt(bill().total); $('#daynight').textContent = t(V.isNight() ? 'day' : 'night');
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab)); for (const k of ['items', 'room', 'list']) $('#t-' + k).hidden = k !== tab;
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === V.getMode()));
-  if (tab === 'items') { if (!$('#grid') || $('#t-items').dataset.s !== lang + set.cur) { itemsTab(); $('#t-items').dataset.s = lang + set.cur; } } else if (tab === 'room') roomTab(); else costTab(); bar(); if (shopOpen) shopView();
+  if (tab === 'items') { if (!$('#grid') || $('#t-items').dataset.s !== lang + set.cur) { itemsTab(); $('#t-items').dataset.s = lang + set.cur; } } else if (tab === 'room') roomTab(); else costTab(); bar(); 
 }
 function labels() { // room sizes along the two near edges
-  const e = [$('#lw'), $('#ll')], show = V.getMode() !== 'inside'; const c = V.camera().position, f = (el, p, v) => { const [x, y, ok] = V.project(...p); el.hidden = !show || !ok; el.textContent = `${v.toFixed(2)} m`; el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; };
+  const e = [$('#lw'), $('#ll')], on = V.getMode() !== 'inside'; const c = V.camera().position, f = (el, p, v) => { const [x, y, ok] = V.project(...p); el.hidden = !on || !ok; el.textContent = `${v.toFixed(2)} m`; el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; };
   f(e[0], [0, 0, (c.z >= 0 ? 1 : -1) * (st.l / 2 + .32)], st.w); f(e[1], [(c.x >= 0 ? 1 : -1) * (st.w / 2 + .32), 0, 0], st.l);
 }
 
+// ---------- which shop's items are on offer ----------
+let shops = [], from = set.from ?? '', local = shop, ownEdit = false;
+function useShops() { // items from every shop on the server, from one shop, or the examples
+  if (ownEdit) return; const L = shops.filter(s => !from || s.id === from); if (from !== 'ex' && L.length) shop = { name: L.length === 1 ? L[0].name : '', phone: L.length === 1 ? L[0].phone : '', products: L.flatMap(s => s.products.map(p => ({ ...p, s: s.id, sn: s.name }))) }; else shop = local;
+  $('#t-items').dataset.s = ''; thumbs(); if (!show) { draw3d(); render(); }
+}
+async function loadShops() { shops = (await N.call('GET', 'shops')).map(s => ({ id: String(s.id), name: String(s.name), city: String(s.city || ''), phone: String(s.phone || ''), products: (s.products || []).map(clean).filter(Boolean) })).filter(s => s.products.length); if (from && from !== 'ex' && !shops.some(s => s.id === from)) from = ''; useShops(); }
+async function goOnline() {
+  if (!await N.connect()) return; await loadShops().catch(() => {}); const id = new URLSearchParams(location.search).get('room');
+  if (id && /^[a-z0-9]{12}$/.test(id)) { try { const r = cleanRoom((await N.call('GET', 'rooms/' + id)).room); if (r) { addRoom(r); toast(t('openCopy')); } } catch (e) { toast(e.message); } history.replaceState(null, '', location.pathname); }
+}
+const addRoom = r => { const id = uid(); rooms[id] = r; for (const k in rooms) if (rooms[k].demo) delete rooms[k]; save('seen', 1); open(id); };
+const sellers = () => { const ids = new Set(st.items.map(i => P(i.sku)?.sku).filter(Boolean)); return shops.filter(s => s.products.some(p => ids.has(p.sku))); };
+function cleanRoom(r) { // a room from a link or a request is untrusted
+  const n = (v, a, b, d) => { v = Number(v); return v >= a && v <= b ? v : d; }; if (!r || !(r.w >= 1.5 && r.w <= 12 && r.l >= 1.5 && r.l <= 12)) return null; const hex = c => /^#[0-9a-f]{6}$/i.test(c);
+  const s = { name: String(r.name || '').slice(0, 40), w: +r.w, l: +r.l, h: n(r.h, 2.2, 4.5, 2.8), wall: hex(r.wall) ? r.wall : PAINTS[0], floor: r.floor in FLOORS ? r.floor : 'laminate', budget: n(r.budget, 0, 1e10, 0), openings: [], items: [], kept: {} }, ids = {};
+  for (const o of (Array.isArray(r.openings) ? r.openings : []).slice(0, 12)) if (['door', 'window'].includes(o?.type) && [0, 1, 2, 3].includes(o.wall)) { const id = uid(), L = V.wallLen(s, o.wall), w = n(o.w, .5, L - .1, .6), sill = o.type === 'door' ? 0 : n(o.sill, .1, 2, .85); ids[o.id] = id; s.openings.push({ id, type: o.type, wall: o.wall, w, h: Math.min(n(o.h, .3, 4, 1.2), s.h - .1 - sill), sill, u: clamp(n(o.u, -6, 6, 0), -L / 2 + w / 2 + .05, L / 2 - w / 2 - .05) }); }
+  for (const k of Object.keys(r.kept || {}).slice(0, 80)) { const p = clean(r.kept[k]); if (p && p.sku === k) s.kept[k] = p; }
+  for (const i of (Array.isArray(r.items) ? r.items : []).slice(0, 80)) { const p = s.kept[i?.sku] || P(i?.sku); if (!p) continue; const k = KINDS[p.kind].place, q = { id: uid(), sku: p.sku, color: okColor(i.color) ? i.color : p.colors[0], x: n(i.x, -6, 6, 0), z: n(i.z, -6, 6, 0), r: n(i.r, -7, 7, 0) }; if (k === 'wall') Object.assign(q, { wall: [0, 1, 2, 3].includes(i.wall) ? i.wall : 0, u: n(i.u, -6, 6, 0), y: n(i.y, 0, 4, 1) }); if (k === 'window') { q.win = ids[i.win]; if (!q.win) continue; } s.items.push(q); } return s;
+}
+const packRoom = () => { const r = clone(st); delete r.demo; for (const p of Object.values(r.kept)) if (!['rug', 'picture'].includes(p.kind)) delete p.photo; return r; };
+async function shareRoom() { try { const { id } = await N.call('POST', 'rooms', { room: packRoom() }), u = location.origin + location.pathname + '?room=' + id; if (!await copy(u)) { const a = $('#plain'); a.hidden = false; a.value = u; a.select(); toast(t('copyFail')); } else toast(t('linkCopied')); } catch (e) { toast(e.message); } }
+
+// ---------- walking ----------
+let goal = null, stick = [0, 0], walking = false, lastT = 0; const keys = new Set();
+function freeAt(x, z) { const me = { x, z, w: .36, d: .36, r: 0 }; return !st.items.some(i => K(i).place === 'floor' && rects(i).some(b => hit(me, b))); }
+const KEY = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+function walkKey(e, down) { if (V.getMode() !== 'inside' || !KEY[e.code] || e.ctrlKey || e.metaKey) return false; e.preventDefault(); if (down) { keys.add(e.code); $('#hint').hidden = true; goal = null; walkOn(); } else keys.delete(e.code); return true; }
+function walkOn() { if (walking) return; walking = true; lastT = performance.now(); requestAnimationFrame(walkStep); }
+function walkStep(now) {
+  const dt = Math.min(.05, (now - lastT) / 1000); lastT = now; let [s, f] = stick; for (const k of keys) { s += KEY[k][0]; f += KEY[k][1]; } const m = Math.hypot(s, f); if (m > 1) { s /= m; f /= m; }
+  const e = V.getEye(), sp = (show ? 2.6 : 1.7) * dt; if (V.getMode() !== 'inside' || (m < .05 && !goal)) { walking = false; return; }
+  if (goal) { const dx = goal[0] - e.x, dz = goal[1] - e.z, d = Math.hypot(dx, dz), k = Math.min(1, sp * 1.3 / d); if (d < .08 || V.stepEye(dx * k, dz * k, freeAt) < sp * .2) goal = null; }
+  else V.stepEye((-Math.sin(e.yaw) * f + Math.cos(e.yaw) * s) * sp, (-Math.cos(e.yaw) * f - Math.sin(e.yaw) * s) * sp, freeAt);
+  requestAnimationFrame(walkStep);
+}
+function wireWalk() {
+  addEventListener('keyup', e => walkKey(e, false)); addEventListener('blur', () => { keys.clear(); stick = [0, 0]; }); const j = $('#joy'), k = $('#joy i'); let id = null;
+  const at = e => { const r = j.getBoundingClientRect(), R = r.width / 2; let x = (e.clientX - r.left - R) / R, y = (e.clientY - r.top - R) / R; const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; } stick = [x, -y]; k.style.transform = `translate(${x * R * .62}px,${y * R * .62}px)`; goal = null; walkOn(); };
+  j.addEventListener('pointerdown', e => { id = e.pointerId; j.setPointerCapture(id); $('#hint').hidden = true; at(e); }); j.addEventListener('pointermove', e => { if (e.pointerId === id) at(e); }); for (const n of ['pointerup', 'pointercancel']) j.addEventListener(n, () => { id = null; stick = [0, 0]; k.style.transform = ''; });
+  $('#view').addEventListener('pointerup', () => { if (goal) walkOn(); }); $('#plus').addEventListener('click', () => { document.body.classList.toggle('min'); tab = 'items'; render(); });
+}
+// put a new item where you are looking, as close as it fits
+function placeAhead(i) {
+  const e = V.getEye(), p = size(i), D = Math.min(2.6, 1.1 + p.d), tx = clamp(e.x - Math.sin(e.yaw) * D, -st.w / 2, st.w / 2), tz = clamp(e.z - Math.cos(e.yaw) * D, -st.l / 2, st.l / 2), me = { x: e.x, z: e.z, w: .4, d: .4, r: 0 }; let best = null;
+  const see = (x, z, r) => { i.x = x; i.z = z; i.r = r; settle(i); const q = Math.hypot(i.x - tx, i.z - tz); if ((!best || q < best.q) && fits(i) && !problems(i).length && (K(i).place === 'flat' || !rects(i).some(b => hit(me, b)))) best = { q, x: i.x, z: i.z, r: i.r }; };
+  if (K(i).back) for (let w = 0; w < 4; w++) { const L = V.wallLen(st, w) / 2; for (let u = -L; u <= L; u += .12) see(...V.onWall(st, w, u, p.d / 2 + .01), V.wallR[w]); } else { const r = V.wallR.reduce((a, b) => Math.cos(b - e.yaw) > Math.cos(a - e.yaw) ? b : a); for (let x = -st.w / 2; x <= st.w / 2; x += .15) for (let z = -st.l / 2; z <= st.l / 2; z += .15) see(x, z, r); }
+  if (!best) return false; Object.assign(i, { x: best.x, z: best.z, r: best.r }); return true;
+}
+function faceItem(i) { const q = pose(i), e = V.getEye(), a = Math.atan2(e.x - q.x, e.z - q.z); let d = a - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); if (Math.abs(d) > .5) V.lookAt(a); }
+
+// ---------- drag a card into the room ----------
+let dragged = false;
+function wireDrag() {
+  const panel = $('#panel'), g = $('#ghost'); let c = null;
+  const go = () => { c.live = true; dragged = true; g.src = c.el.querySelector('img').src; g.hidden = false; put(c.x, c.y); navigator.vibrate?.(12); }, put = (x, y) => { g.style.transform = `translate(${x}px,${y}px) translate(-50%,-60%)`; };
+  const end = e => { if (!c || e.pointerId !== c.id) return; clearTimeout(c.timer); g.hidden = true; if (c.live) { const over = c.item && c.over; if (c.item && !over) { st.items = st.items.filter(i => i !== c.item); sel = null; draw3d(); } if (over) { drag = null; commit(); bar(); } else if (e.type === 'pointerup' && c.item) bar(); drag = null; } c = null; setTimeout(() => { dragged = false; }, 50); };
+  panel.addEventListener('pointerdown', e => { const el = e.target.closest('.card'); if (!el || e.button) return; c = { el, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' }; if (!c.mouse) c.timer = setTimeout(go, 260); });
+  addEventListener('pointermove', e => {
+    if (!c || e.pointerId !== c.id) return; const far = Math.hypot(e.clientX - c.x, e.clientY - c.y); if (!c.live) { if (far > 8) { if (c.mouse) go(); else { clearTimeout(c.timer); c = null; } } if (!c?.live) return; }
+    const r = $('#view').getBoundingClientRect(), side = $('#side').getBoundingClientRect(), s = e.clientX > r.left && e.clientX < r.right && e.clientY > r.top && e.clientY < r.bottom && !(e.clientX > side.left && e.clientX < side.right && e.clientY > side.top); put(e.clientX, e.clientY); g.hidden = s && !!c.item; c.over = s; if (!s) return;
+    if (!c.item) { if (c.bad) return; const i = it(c.el.dataset.add); if (!autoPlace(i) || !fits(i)) { c.bad = true; toast(t(K(i).place === 'window' ? 'needWindow' : fits(i) ? 'noSpace' : 'tooBig')); return; } c.item = i; st.items.push(i); sel = { type: 'item', id: i.id }; drag = { on: true, dx: 0, dz: 0, y: K(i).place === 'ceiling' ? st.h - .6 : 0 }; if (K(i).place === 'wall') drag.dz = -size(i).h / 2; $('#hint').hidden = true; draw3d(); }
+    if (K(c.item).place !== 'window') move(e);
+  });
+  addEventListener('pointerup', end); addEventListener('pointercancel', end); addEventListener('touchmove', e => { if (c?.live) e.preventDefault(); }, { passive: false }); panel.addEventListener('contextmenu', e => { if (e.target.closest('.card')) e.preventDefault(); });
+}
+
+// ---------- furnish for me ----------
+const others = p => shop.products.filter(q => q.on && q.kind === p.kind && q.sku !== p.sku);
+function furnish(kind, budget, clear) {
+  if (clear) st.items = []; let rest = budget || Infinity; const want = SETS[kind], done = [], opt = k => shop.products.filter(p => p.on && p.kind === k).sort((a, b) => a.price - b.price);
+  // first the cheapest of each kind that fits, most important first; then better ones with what is left
+  for (const k of want) for (const p of opt(k)) { if (p.price > rest) break; const i = it(p.sku); if (k === 'rug' && st.items.some(j => size(j).kind === 'rug')) break; if (!autoPlace(i) || problems(i).length) continue; if (K(i).place === 'window' && st.items.some(j => j.win === i.win)) continue; st.items.push(i); done.push(i); rest -= p.price; break; }
+  for (const i of done) for (const p of opt(size(i).kind).reverse()) { const old = size(i); if (p.price <= old.price) break; if (p.price - old.price > rest || (kind === 'baby' && p.kind === 'bed')) continue; const keep = { ...i }, D = old.d; i.sku = p.sku; i.color = p.colors[0]; if (K(i).back) { i.x += Math.sin(i.r) * (p.d - D) / 2; i.z += Math.cos(i.r) * (p.d - D) / 2; } settle(i); if (!fits(i) || st.items.some(j => problems(j).length)) { Object.assign(i, keep); continue; } rest -= p.price - old.price; break; }
+  if (!budget) for (const i of done) { const q = size(i); i.color = q.kind === 'sofa' || q.kind === 'bed' || q.kind === 'corner' ? q.colors.find(c => ['olive', 'navy'].includes(c)) || i.color : i.color; }
+  sel = null; draw3d(); commit(); render(); return done.length;
+}
+function furnishBox() { const d = $('#auto'); d.querySelector('.in').innerHTML = `<h2>${t('furnish')}</h2><p class="mute">${t('furnishTip')}</p><div class="chips wrap" id="a-kind">${Object.keys(SETS).map((k, n) => `<button type="button" data-set="${k}" aria-pressed="${!n}">${t(k)}</button>`).join('')}</div><label>${t('budget')} (${set.cur === 'USD' ? '$' : lang === 'en' ? 'IQD' : 'د.ع'})<input id="a-budget" inputmode="numeric" dir="ltr" placeholder="${t('noBudget')}" value="${st.budget ? (set.cur === 'USD' ? Math.round(st.budget / set.rate) : st.budget).toLocaleString('en-US') : ''}"></label><label class="check"><input type="checkbox" id="a-clear" checked>${t('clearFirst')}</label><div class="acts"><button class="btn main" id="a-go" type="button">${t('makeIt')}</button><button class="btn" data-x type="button">${t('close')}</button></div>`; d.showModal(); }
+
+// ---------- showroom ----------
+function startShow(own) {
+  const L = shop.products.filter(p => p.on || own), W = 11, by = k => L.filter(p => k.includes(KINDS[p.kind].place)), rows = []; if (!L.length) return toast(t('noItems')); let row = [], x = 0;
+  for (const p of [...by(['floor'])].sort((a, b) => b.h - a.h).concat(by(['flat']))) { if (x + p.w > W - 1.6) { rows.push(row); row = []; x = 0; } row.push(p); x += p.w + .8; } if (row.length) rows.push(row);
+  const wall = by(['wall']), need = wall.reduce((a, p) => a + p.w + .5, 0) + by(['window']).length * 3; let l = 2.6; for (const r of rows) l += Math.max(...r.map(p => p.d)) + 1.25; l = Math.max(5, l, (need - W) / 2 + 1);
+  stash = { st, cur, sel: null, mode: V.getMode() }; show = { own }; bag = []; sel = null; const s = { name: '', w: W, l, h: 3.4, wall: '#f4efe8', floor: 'laminate', budget: 0, openings: [], items: [], kept: {} }; st = s; let z = -l / 2 + .5, c = 0;
+  const add = (p, o) => s.items.push({ id: uid(), sku: p.sku, color: p.colors[c++ % p.colors.length], x: 0, z: 0, r: 0, ...o });
+  for (const r of rows) { const d = Math.max(...r.map(p => p.d)), w = r.reduce((a, p) => a + p.w + .8, -.8); let u = -w / 2; for (const p of r) { add(p, { x: u + p.w / 2, z: z + p.d / 2 }); u += p.w + .8; } z += d + 1.25; }
+  let side = 0, u = -W / 2 + .5; for (const p of by(['window'])) { const o = { id: uid(), type: 'window', wall: 3, u: l / 2 - 1.6 - s.openings.length * 2.8, w: 1.5, h: 1.5, sill: .9 }; if (o.u < -l / 2 + 1.2) break; s.openings.push(o); add(p, { win: o.id }); }
+  const path = [[0, W], [1, l], [3, l]]; let off = 0; for (const p of wall) { while (side < 3) { const [w, len] = path[side], lim = w === 3 ? len - s.openings.length * 2.8 - .3 : len - .3; if (off + p.w + .5 <= lim) break; side++; off = 0; } if (side > 2) break; const [w, len] = path[side]; add(p, { wall: w, u: -len / 2 + off + .4 + p.w / 2, y: Math.max(1.15, Math.min(2.3, KINDS[p.kind].y + .35)) }); off += p.w + .5; }
+  by(['ceiling']).forEach((p, n, a) => add(p, { x: (n - (a.length - 1) / 2) * 1.8, z: l / 2 - 1.9 }));
+  document.body.classList.add('show', 'walk'); V.setRoom(st); V.syncItems([]); draw3d(); V.setMode('inside', [0, l / 2 - .5, 0]); $('#hint').dataset.t = 'hintIn'; $('#hint').hidden = false; render();
+}
+function endShow() {
+  if (!show) return; const b = bag, own = show.own; show = null; st = stash.st; bag = []; sel = null; document.body.classList.remove('show', 'walk', 'min'); V.setMode('3d'); draw3d(true, true); let n = 0;
+  for (const x of b) { const i = it(x.sku, { color: x.color }); if (autoPlace(i) && fits(i)) { st.items.push(i); n++; } } if (n) { draw3d(); commit(); } if (b.length) toast(n === b.length ? t('bagDone', { n }) : t('bagDone', { n }) + '. ' + t('noSpace')); tab = 'items'; render(); if (own) openShop();
+}
+function tags() { // price tags on the nearest items in the showroom
+  const box = $('#tags'); if (!show) { if (box.childElementCount) box.replaceChildren(); return; } const e = V.getEye(), fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw);
+  const L = st.items.map(i => { const q = pose(i), dx = q.x - e.x, dz = q.z - e.z, d = Math.hypot(dx, dz); return { i, q, d, f: (dx * fx + dz * fz) / (d || 1) }; }).filter(a => a.d < 5 && a.f > .6).sort((a, b) => a.d - b.d).slice(0, 6), out = [];
+  for (const { i, q } of L) { const p = size(i), [x, y, ok] = V.project(q.x, p.kind === 'pendant' ? q.y - .1 : q.y + (KINDS[p.kind].place === 'floor' ? q.h + .12 : KINDS[p.kind].place === 'flat' ? .05 : -.08), q.z); if (!ok || x < 0 || y < 50) continue; const s = document.createElement('span'); s.className = 'lab'; s.textContent = fmt(p.price); s.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; out.push(s); } box.replaceChildren(...out);
+}
+
 // ---------- shop side ----------
+let part = 'items', find = '', saveT, orders = []; const cm = v => Math.round(v * 100), shopMsg = (m, stay) => { const e = $('#shop-msg'); e.textContent = m; if (!stay) setTimeout(() => { if (e.textContent === m) e.textContent = ''; }, 4000); };
+const okColor = c => typeof c === 'string' && (c in FABRICS || c in WOODS || c in METALS || c in RUGS || /^#[0-9a-f]{6}$/i.test(c)), okPhoto = u => typeof u === 'string' && u.length < 150000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u);
+function clean(p) { // catalogues from a server or a paste are untrusted
+  const k = Object.hasOwn(KINDS, p?.kind) && KINDS[p.kind], n = v => Number(v); if (!k || !(n(p.price) >= 0) || !['w', 'd', 'h'].every(q => n(p[q]) >= .005 && n(p[q]) <= 6)) return null; const base = PRODUCTS.find(q => q.kind === p.kind), cloth = base.colors.includes('sand'), colors = (Array.isArray(p.colors) ? p.colors : []).filter(c => okColor(c) && (base.colors.includes(c) || cloth && (c in FABRICS || c[0] === '#')));
+  return { sku: String(p.sku || '').replace(/[^\w-]/g, '').slice(0, 60) || 'my-' + uid(), kind: p.kind, group: GROUPS.includes(p.group) ? p.group : base.group, name: { en: String(p.name?.en || '').slice(0, 60), ckb: String(p.name?.ckb || '').slice(0, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: Math.round(n(p.price)), colors: colors.length ? colors : [...base.colors], on: p.on !== false, ex: !!p.ex, ...(okPhoto(p.photo) ? { photo: p.photo } : {}) };
+}
+async function openShop() {
+  shopOpen = true; if (!$('#shop').open) $('#shop').showModal(); if (!N.online) { shop = local; ownEdit = true; shopView(); return; } if (!N.logged()) { doorView(); return; }
+  try { const s = await N.call('GET', 'shop'); shop = { id: s.id, name: s.name, phone: s.phone, city: s.city, products: s.products.map(clean).filter(Boolean) }; ownEdit = true; const have = new Set(shop.products.map(p => p.sku)); for (const p of PRODUCTS) { const sku = s.id + '-' + p.sku; if (!have.has(sku) && !shop.products.some(q => q.kind === p.kind && !q.ex)) shop.products.push({ ...clone(p), sku, on: false }); } orders = await N.call('GET', 'orders'); shopView(); } catch (e) { if (N.logged()) shopMsg(e.message); else doorView(); }
+}
+function doorView() { $('#shop-body').innerHTML = `<div class="two doors"><form id="f-login"><h3>${t('login')}</h3><label>${t('shopName')}<input id="l-name" autocomplete="username"></label><label>${t('password')}<input id="l-pass" type="password" autocomplete="current-password"></label><button class="btn main">${t('login')}</button></form>${N.canJoin ? `<form id="f-join"><h3>${t('join')}</h3><label>${t('code')}<input id="j-code" autocomplete="off"></label><label>${t('shopName')}<input id="j-name" autocomplete="username"></label><label>${t('city')}<input id="j-city"></label><label>${t('shopPhone')}<input id="j-phone" inputmode="tel" dir="ltr" placeholder="${t('shopPhoneTip')}"></label><label>${t('password')}<input id="j-pass" type="password" autocomplete="new-password" minlength="8"></label><button class="btn main">${t('join')}</button></form>` : ''}</div>`; }
 function shopView() {
-  const kinds = PRODUCTS.filter((p, i) => PRODUCTS.findIndex(q => q.kind === p.kind) === i), cm = v => Math.round(v * 100);
-  $('#shop-body').innerHTML = `<p class="mute">${t('shopIntro')} ${t('local')}</p><div class="two"><label>${t('shopName')}<input id="s-name" value="${esc(shop.name)}"></label><label>${t('shopPhone')}<input id="s-phone" inputmode="tel" dir="ltr" value="${esc(shop.phone)}" placeholder="${t('shopPhoneTip')}"></label></div>
-  <details id="newitem"><summary class="btn main">${t('newItem')}</summary><form id="f-new"><label>${t('type')}<select id="n-kind">${kinds.map(p => `<option value="${p.sku}">${esc(nameOf(p))}</option>`).join('')}</select></label><label>${t('nameKu')}<input id="n-ku" dir="rtl"></label><label>${t('nameEn')}<input id="n-en" dir="ltr"></label><label>${t('price')}<input id="n-price" inputmode="numeric" dir="ltr"></label><label>${t('dims')}<span class="xyz"><input dir="ltr" id="n-w" inputmode="numeric" aria-label="${t('width')}"><input dir="ltr" id="n-d" inputmode="numeric" aria-label="${t('length')}"><input dir="ltr" id="n-h" inputmode="numeric" aria-label="${t('height')}"></span></label><label>${t('colour')}<select id="n-color"></select></label><button class="btn main">${t('save')}</button></form></details>
-  <ul class="stock">${shop.products.map(p => `<li data-sku="${esc(p.sku)}"><img alt="" src="${pics[picKey(p)] || ''}" data-pic="${esc(picKey(p))}"><div><b>${esc(nameOf(p))}</b>${p.ex ? ` <i>${t('exTag')}</i>` : ''}</div><label>${t('price')}<input data-f="price" id="p-${esc(p.sku)}" inputmode="numeric" dir="ltr" value="${p.price.toLocaleString('en-US')}"></label><label>${t('dims')}<span class="xyz">${['w', 'd', 'h'].map(k => `<input dir="ltr" data-f="${k}" id="${k}-${esc(p.sku)}" inputmode="decimal" aria-label="${k}" value="${cm(p[k])}">`).join('')}</span></label><label class="check"><input type="checkbox" data-f="on" id="on-${esc(p.sku)}" ${p.on ? 'checked' : ''}>${t('show')}</label></li>`).join('')}</ul>
-  <div class="row"><button class="btn" id="s-export">${t('exportB')}</button><button class="btn" id="s-reset">${t('reset')}</button></div><label>${t('importB')}<textarea id="s-in" rows="3" dir="ltr" placeholder="${t('importTip')}"></textarea></label><button class="btn" id="s-load">${t('load')}</button>`;
-  newColors();
+  const web = N.logged(), kinds = PRODUCTS.filter((p, i) => PRODUCTS.findIndex(q => q.kind === p.kind) === i), wait = orders.filter(o => !o.done).length;
+  $('#shop-body').innerHTML = `${web ? `<div class="chips wrap"><button data-part="items" aria-pressed="${part === 'items'}">${t('products')}</button><button data-part="orders" aria-pressed="${part === 'orders'}">${t('orders')}${wait ? ` (${wait})` : ''}</button><button id="s-out">${t('logout')}</button></div>` : ''}${web && part === 'orders' ? ordersHtml() : `<p class="mute">${web ? t('onlineNote') : t('shopIntro') + ' ' + t('local')}</p><div class="two"><label>${t('shopName')}<input id="s-name" value="${esc(shop.name)}" ${web ? 'readonly' : ''}></label><label>${t('shopPhone')}<input id="s-phone" inputmode="tel" dir="ltr" value="${esc(shop.phone)}" placeholder="${t('shopPhoneTip')}"></label></div>
+  <div class="row big"><button class="btn main" id="s-new">${t('newItem')}</button><button class="btn" id="s-show">${t('mine')}</button></div>
+  <form id="f-new" hidden><label>${t('type')}<select id="n-kind">${kinds.map(p => `<option value="${p.sku}">${esc(nameOf(p))}</option>`).join('')}</select></label><label>${t('nameKu')}<input id="n-ku" dir="rtl"></label><label>${t('nameEn')}<input id="n-en" dir="ltr"></label><label>${t('price')}<input id="n-price" inputmode="numeric" dir="ltr"></label><label>${t('dims')}<span class="xyz"><input dir="ltr" id="n-w" inputmode="numeric" aria-label="${t('width')}"><input dir="ltr" id="n-d" inputmode="numeric" aria-label="${t('length')}"><input dir="ltr" id="n-h" inputmode="numeric" aria-label="${t('height')}"></span></label><label>${t('colour')}<span class="xyz"><select id="n-color"></select><input type="color" id="n-own" value="#8a6f5a" aria-label="${t('own')}" hidden></span></label><label>${t('photo')}<input type="file" id="n-photo" accept="image/*"></label><button class="btn main">${t('save')}</button><p class="mute">${t('photoTip')}</p></form>
+  <div class="two"><label>${t('search')}<input id="s-find" type="search" value="${esc(find)}"></label><label>${t('allPrices')}<span class="xyz"><input id="s-pct" inputmode="decimal" dir="ltr" placeholder="5"><button class="btn" id="s-apply">${t('apply')}</button></span></label></div><ul class="stock" id="stock"></ul>
+  <div class="row"><button class="btn" id="s-export">${t('exportB')}</button>${web ? '' : `<button class="btn" id="s-reset">${t('reset')}</button>`}</div><label>${t('importB')}<textarea id="s-in" rows="3" dir="ltr" placeholder="${t('importTip')}"></textarea></label><button class="btn" id="s-load">${t('load')}</button>`}`;
+  if ($('#stock')) { stock(); newColors(); }
 }
-function newColors() { const b = P($('#n-kind').value) || PRODUCTS.find(p => p.sku === $('#n-kind').value); $('#n-color').innerHTML = b.colors.map(c => `<option>${esc(c)}</option>`).join(''); for (const k of ['w', 'd', 'h']) $('#n-' + k).value = Math.round(b[k] * 100); }
-const known = c => c in FABRICS || c in WOODS || c in METALS || c in RUGS;
-function clean(p) { // a pasted catalogue is untrusted
-  const k = KINDS[p?.kind], n = v => Number(v); if (!k || !(n(p.price) >= 0) || !['w', 'd', 'h'].every(q => n(p[q]) >= .005 && n(p[q]) <= 6)) return null; const base = PRODUCTS.find(q => q.kind === p.kind), colors = (Array.isArray(p.colors) ? p.colors : []).filter(c => base.colors.includes(c) || (known(c) && c in FABRICS && base.colors.includes('sand')));
-  return { sku: String(p.sku || uid()).replace(/[^\w-]/g, '').slice(0, 24) || uid(), kind: p.kind, group: GROUPS.includes(p.group) ? p.group : base.group, name: { en: String(p.name?.en || '').slice(0, 60), ckb: String(p.name?.ckb || '').slice(0, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: n(p.price), colors: colors.length ? colors : [...base.colors], on: p.on !== false, ex: !!p.ex };
+function stock() { const q = find.trim().toLowerCase(); $('#stock').innerHTML = shop.products.filter(p => !q || (p.name.en + p.name.ckb + nameOf(p)).toLowerCase().includes(q)).map(p => { const own = p.sku.includes('my-'); return `<li data-sku="${esc(p.sku)}" class="${p.on ? '' : 'off'}"><label class="ph" title="${t('photo')}"><img alt="${t('photo')}" src="${p.photo ? esc(p.photo) : pics[picKey(p)] || ''}" data-pic="${p.photo ? '' : esc(picKey(p))}"><input type="file" accept="image/*" data-f="photo" aria-label="${t('photo')}"></label><div><b>${esc(nameOf(p))}</b>${p.ex ? ` <i>${t('exTag')}</i>` : ''}<span class="links">${p.photo ? `<button data-do="nophoto">${t('noPhoto')}</button>` : ''}<button data-do="copy">${t('copyItem')}</button>${own ? `<button data-do="del">${t('deleteItem')}</button>` : ''}</span></div><label>${t('price')}<input data-f="price" id="p-${esc(p.sku)}" inputmode="numeric" dir="ltr" value="${p.price.toLocaleString('en-US')}"></label><label>${t('dims')}<span class="xyz">${['w', 'd', 'h'].map(k => `<input dir="ltr" data-f="${k}" id="${k}-${esc(p.sku)}" inputmode="decimal" aria-label="${k}" value="${cm(p[k])}">`).join('')}</span></label><label class="check"><input type="checkbox" data-f="on" id="on-${esc(p.sku)}" ${p.on ? 'checked' : ''}>${t('show')}</label></li>`; }).join(''); }
+const when = a => new Date(a).toLocaleString(lang === 'en' ? 'en-GB' : 'ar-IQ-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' });
+const ordersHtml = () => orders.length ? `<ul class="orders">${orders.map(o => `<li class="${o.done ? 'off' : ''}"><div class="sumrow"><b>${esc(o.name)}</b><b>${fmt(Number(o.total) || 0)}</b></div><p class="mute"><bdi>${esc(when(Number(o.at)))}</bdi>, <a href="tel:${esc(String(o.phone).replace(/[^\d+]/g, ''))}" dir="ltr">${esc(o.phone)}</a></p>${o.note ? `<p>${esc(o.note)}</p>` : ''}<p>${(o.lines || []).map(l => `${Number(l.n)} × ${esc(nameOf({ sku: '', name: l.name || {} }) || l.sku)}`).join('، ')}</p><div class="row">${o.room ? `<button class="btn main" data-view="${esc(o.id)}">${t('openRoom')}</button>` : ''}<button class="btn" data-done="${esc(o.id)}">${t(o.done ? 'reopen' : 'markDone')}</button></div></li>`).join('')}</ul>` : `<p class="mute">${t('noOrders')}</p>`;
+function newColors() { const b = PRODUCTS.find(p => p.sku === $('#n-kind').value), cloth = b.colors.includes('sand'); $('#n-color').innerHTML = b.colors.map(c => `<option>${esc(c)}</option>`).join('') + (cloth ? `<option value="own">${t('own')}</option>` : ''); $('#n-own').hidden = true; for (const k of ['w', 'd', 'h']) $('#n-' + k).value = cm(b[k]); }
+function shrink(f) { return new Promise((ok, no) => { if (!f || !f.type.startsWith('image/')) return no(new Error(t('photo'))); const u = URL.createObjectURL(f), i = new Image(); i.onload = () => { const k = Math.min(1, 560 / Math.max(i.width, i.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(i.width * k)); c.height = Math.max(1, Math.round(i.height * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height); URL.revokeObjectURL(u); let q = .82, d; do { d = c.toDataURL('image/jpeg', q); q -= .15; } while (d.length > 140000 && q > .2); ok(d); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error(t('photo'))); }; i.src = u; }); }
+function stockChanged() {
+  thumbs(); $('#t-items').dataset.s = ''; if (!N.logged()) { local = shop; if (!save('shop', shop)) shopMsg(t('full')); return true; }
+  clearTimeout(saveT); shopMsg(t('saving'), true); saveT = setTimeout(pushShop, 700);
 }
-function stockChanged(redraw) { save('shop', shop); thumbs(); $('#t-items').dataset.s = ''; if (redraw) { for (const i of st.items) if (P(i.sku)) settle(i); draw3d(); } }
+async function pushShop() { saveT = null; try { await N.call('PUT', 'shop', { phone: shop.phone, city: shop.city, products: shop.products }); shopMsg(t('saved')); } catch (e) { shopMsg(t('saveFail') + ': ' + e.message, true); } }
 async function copy(txt) { try { await navigator.clipboard.writeText(txt); toast(t('copied')); return true; } catch { return false; } }
+async function closeShop() { shopOpen = false; if (saveT) { clearTimeout(saveT); await pushShop(); } ownEdit = false; if (show) return; if (N.online) await loadShops().catch(() => useShops()); else { shop = local; for (const i of st.items) settle(i); draw3d(); render(); } }
+function wireShop(on) {
+  on('#shopbtn', 'click', openShop); on('#shop', 'close', closeShop); on('#shop-x', 'click', () => $('#shop').close());
+  on('#shop', 'input', e => { if (e.target.id === 's-find') { find = e.target.value; stock(); } });
+  on('#shop', 'change', async e => {
+    const i = e.target, li = i.closest('[data-sku]'); if (i.id === 'n-kind') return newColors(); if (i.id === 'n-color') { $('#n-own').hidden = i.value !== 'own'; return; } if (i.id === 's-name') { shop.name = i.value.trim().slice(0, 60); return stockChanged(); } if (i.id === 's-phone') { shop.phone = i.value.replace(/[^\d+ ]/g, '').slice(0, 20); return stockChanged(); }
+    if (!li) return; const p = shop.products.find(q => q.sku === li.dataset.sku), f = i.dataset.f;
+    if (f === 'on') { p.on = i.checked; li.classList.toggle('off', !p.on); } else if (f === 'photo') { try { p.photo = await shrink(i.files[0]); stock(); } catch (x) { shopMsg(x.message); } } else if (f === 'price') { const v = num(i.value); if (v >= 0) { if (p.ex && N.logged()) p.on = true; p.price = Math.round(v); p.ex = false; li.querySelector('i')?.remove(); li.classList.toggle('off', !p.on); li.querySelector('[data-f=on]').checked = p.on; } i.value = p.price.toLocaleString('en-US'); } else { const v = num(i.value) / 100; if (v >= .02 && v <= 6) p[f] = v; i.value = cm(p[f]); if (!p.photo) li.querySelector('img').dataset.pic = picKey(p); } stockChanged();
+  });
+  on('#shop', 'submit', async e => {
+    e.preventDefault(); const val = k => $('#' + k).value.trim();
+    if (e.target.id === 'f-login') { try { await N.login({ name: val('l-name'), password: $('#l-pass').value }); openShop(); } catch (x) { shopMsg(x.message); } return; } if (e.target.id === 'f-join') { try { await N.join({ code: val('j-code'), name: val('j-name'), city: val('j-city'), phone: val('j-phone'), password: $('#j-pass').value }); openShop(); } catch (x) { shopMsg(x.message); } return; }
+    if (e.target.id !== 'f-new') return; const b = PRODUCTS.find(p => p.sku === $('#n-kind').value), v = k => val('n-' + k), c = v('color') === 'own' ? v('own') : v('color'); let photo; if ($('#n-photo').files[0]) try { photo = await shrink($('#n-photo').files[0]); } catch (x) { return shopMsg(x.message); }
+    const p = clean({ sku: (N.logged() ? shop.id + '-' : '') + 'my-' + uid(), kind: b.kind, group: b.group, name: { en: v('en') || v('ku'), ckb: v('ku') || v('en') }, w: num(v('w')) / 100, d: num(v('d')) / 100, h: num(v('h')) / 100, price: v('price') === '' ? NaN : num(v('price')), colors: [c, ...b.colors.filter(q => q !== c)], photo }); if (!p || !p.name.en) return shopMsg(t('need')); shop.products.unshift(p); stockChanged(); shopView();
+  });
+  on('#shop', 'click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset, li = b.closest('[data-sku]');
+    if (d.part) { part = d.part; if (part === 'orders') orders = await N.call('GET', 'orders').catch(() => orders); shopView(); } if (b.id === 's-out') { if (saveT) { clearTimeout(saveT); await pushShop(); } await N.logout(); ownEdit = false; doorView(); } if (b.id === 's-new') { $('#f-new').hidden = !$('#f-new').hidden; if (!$('#f-new').hidden) $('#n-ku').focus(); } if (b.id === 's-show') { if (saveT) { clearTimeout(saveT); await pushShop(); } $('#shop').close(); shop = shop.id || !N.online ? shop : local; startShow(true); }
+    if (d.do && li) { const n = shop.products.findIndex(q => q.sku === li.dataset.sku), p = shop.products[n]; if (d.do === 'nophoto') delete p.photo; if (d.do === 'del') shop.products.splice(n, 1); if (d.do === 'copy') shop.products.splice(n, 0, { ...clone(p), sku: (N.logged() ? shop.id + '-' : '') + 'my-' + uid() }); stockChanged(); stock(); }
+    if (b.id === 's-apply') { const v = num($('#s-pct').value); if (v > -90 && v < 500 && v) { for (const p of shop.products) if (!p.ex) p.price = Math.round(p.price * (1 + v / 100) / 250) * 250; $('#s-pct').value = ''; stockChanged(); stock(); } }
+    if (d.view) { const r = cleanRoom(orders.find(o => o.id === d.view).room); if (r) { r.name = orders.find(o => o.id === d.view).name; $('#shop').close(); addRoom(r); } } if (d.done) { const o = orders.find(q => q.id === d.done); try { await N.call('POST', `orders/${o.id}/done`, { done: !o.done }); o.done = !o.done; shopView(); } catch (x) { shopMsg(x.message); } }
+    if (b.id === 's-export') { const x = JSON.stringify({ app: 'room-planner', name: shop.name, phone: shop.phone, products: shop.products }); if (await copy(x)) shopMsg(t('copied')); else { $('#s-in').value = x; $('#s-in').select(); shopMsg(t('copyFail')); } }
+    if (b.id === 's-load') { try { const j = JSON.parse($('#s-in').value), L = (Array.isArray(j.products) ? j.products : []).slice(0, 500).map(clean).filter(Boolean); if (j.app !== 'room-planner' || !L.length) throw 0; if (N.logged()) for (const p of L) { const k = p.sku.replace(/^[a-z0-9]{8}-/, ''); p.sku = shop.id + '-' + k; } else { shop.name = String(j.name || '').slice(0, 60); shop.phone = String(j.phone || '').replace(/[^\d+ ]/g, '').slice(0, 20); } shop.products = [...new Map(L.map(p => [p.sku, p])).values()]; stockChanged(); shopView(); shopMsg(t('loaded')); } catch { shopMsg(t('badImport')); } }
+    if (b.id === 's-reset') { if (!d.sure) { d.sure = 1; b.textContent = t('resetSure'); return; } shop = { name: '', phone: '', products: clone(PRODUCTS) }; stockChanged(); shopView(); }
+  });
+}
+function requestBox(id) { const s = shops.find(q => q.id === id); $('#auto').querySelector('.in').innerHTML = `<h2>${esc(t('request', { s: s.name }))}</h2><p class="mute">${t('reqTip')}</p><label>${t('yourName')}<input id="q-name" autocomplete="name"></label><label>${t('yourPhone')}<input id="q-phone" type="tel" dir="ltr" autocomplete="tel"></label><label>${t('note')}<textarea id="q-note" rows="2"></textarea></label><p id="q-err" role="alert"></p><div class="acts"><button class="btn main" type="button" data-send="${esc(id)}">${t('send')}</button><button class="btn" data-x type="button">${t('close')}</button></div>`; $('#auto').showModal(); }
+function wireBoxes(on) {
+  on('#auto', 'submit', e => e.preventDefault());
+  on('#auto', 'click', async e => {
+    const b = e.target.closest('button'); if (!b) return; if ('x' in b.dataset) return $('#auto').close(); if (b.dataset.set) return document.querySelectorAll('#a-kind button').forEach(q => q.setAttribute('aria-pressed', q === b));
+    if (b.id === 'a-go') { const v = num($('#a-budget').value), money = v > 0 ? Math.round(set.cur === 'USD' ? v * set.rate : v) : 0; st.budget = money || st.budget; const n = furnish($('#a-kind [aria-pressed=true]').dataset.set, money, $('#a-clear').checked); $('#auto').close(); toast(n ? t('furnished', { n }) : t('nothingFits')); }
+    if (b.dataset.send) { b.disabled = true; const m = new Map(); for (const i of st.items) m.set(i.sku, (m.get(i.sku) || 0) + 1); try { await N.call('POST', 'orders', { shop: b.dataset.send, name: $('#q-name').value, phone: $('#q-phone').value, note: $('#q-note').value, items: [...m].map(([sku, n]) => ({ sku, n })), room: packRoom() }); $('#auto').close(); toast(t('sent')); } catch (x) { $('#q-err').textContent = x.message; b.disabled = false; } }
+  });
+  on('#leave', 'click', endShow);
+}
 
 async function savePic() {
   const u = V.picture(), blob = await (await fetch(u)).blob().catch(() => null), name = 'room.jpg';
@@ -245,17 +404,18 @@ function create(full) { const s = readSize('s'); if (!s) { $('#s-err').textConte
 
 function wire() {
   const on = (s, e, f) => $(s).addEventListener(e, f);
-  on('#lang', 'click', () => { setLang(lang === 'en' ? 'ckb' : 'en'); set.lang = lang; save('settings', set); render(); });
+  for (const e of document.querySelectorAll('.lang')) { e.innerHTML = Object.entries(LANGS).map(([k, v]) => `<option value="${k}">${v}</option>`).join(''); e.addEventListener('change', () => { setLang(e.value); set.lang = lang; save('settings', set); if (show) endShow(); render(); }); }
   on('#cur', 'click', () => { set.cur = set.cur === 'IQD' ? 'USD' : 'IQD'; save('settings', set); render(); });
   on('#undo', 'click', () => step(undoS, redoS)); on('#redo', 'click', () => step(redoS, undoS));
   on('#daynight', 'click', () => { V.setNight(!V.isNight()); render(); }); on('#total', 'click', () => { tab = 'list'; document.body.classList.remove('min'); render(); });
   document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { if (tab === b.dataset.tab) document.body.classList.toggle('min'); else document.body.classList.remove('min'); tab = b.dataset.tab; render(); $('#panel').scrollTop = 0; }));
-  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { V.setMode(b.dataset.mode); $('#hint').dataset.t = b.dataset.mode === 'inside' ? 'hintIn' : 'hint3d'; $('#hint').hidden = b.dataset.mode === 'plan'; render(); }));
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => { V.setMode(b.dataset.mode); goal = null; document.body.classList.toggle('walk', b.dataset.mode === 'inside'); document.body.classList.toggle('min', b.dataset.mode === 'inside'); $('#hint').dataset.t = b.dataset.mode === 'inside' ? 'hintIn' : 'hint3d'; $('#hint').hidden = b.dataset.mode === 'plan'; render(); }));
   on('#go-full', 'click', () => create(true)); on('#go-empty', 'click', () => create(false)); on('#start-x', 'click', () => $('#start').close()); on('#start', 'cancel', e => { if ($('#start').dataset.first) e.preventDefault(); }); on('#start form', 'submit', e => { e.preventDefault(); create(true); });
-  on('#start-lang', 'click', () => $('#lang').click()); on('#start', 'input', () => { $('#s-err').textContent = ''; });
+  on('#start', 'input', () => { $('#s-err').textContent = ''; });
   on('#shot button', 'click', () => $('#shot').close());
   on('#bar', 'click', e => {
-    const b = e.target.closest('button'), o = picked(); if (!b || !o) return; const a = b.dataset.act, isO = sel.type === 'open'; if (a === 'ok') return select(null);
+    const b = e.target.closest('button'), o = picked(); if (!b || !o) return; const a = b.dataset.act, isO = sel.type === 'open'; if (a === 'ok') return select(null); if (a === 'bag') { bag.push({ sku: o.sku, color: o.color }); select(null); return render(); } if (show) { draw3d(); return bar(); }
+    if (a === 'swap') { const L = others(size(o)), all = [...L, P(o.sku)].sort((x, y) => x.price - y.price || (x.sku > y.sku ? 1 : -1)), q = all[(all.findIndex(x => x.sku === o.sku) + 1) % all.length], D = size(o).d; o.sku = q.sku; if (!q.colors.includes(o.color)) o.color = q.colors[0]; if (K(o).back) { o.x += Math.sin(o.r) * (q.d - D) / 2; o.z += Math.cos(o.r) * (q.d - D) / 2; } }
     if (b.dataset.color) o.color = b.dataset.color;
     if (a === 'rot') o.r = (Math.round(o.r / (Math.PI / 2)) * Math.PI / 2 - Math.PI / 2) % (Math.PI * 2); if (a === 'bit') o.r = (o.r - Math.PI / 12) % (Math.PI * 2); if (a === 'up') o.y += .1; if (a === 'down') o.y -= .1;
     if (a === 'less' || a === 'more') { const old = o.w, L = V.wallLen(st, o.wall), u = o.u; o.w = clamp(Math.round((o.w + (a === 'more' ? .1 : -.1)) * 100) / 100, .6, Math.min(4, L - .2)); o.u = clamp(o.u, -L / 2 + o.w / 2 + .05, L / 2 - o.w / 2 - .05); if (clash(o)) { o.w = old; o.u = u; } }
@@ -265,37 +425,24 @@ function wire() {
   });
   on('#panel', 'click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-    if (d.add) addItem(d.add); else if (d.group) { group = d.group; itemsTab(); } else if (d.open) addOpening(d.open); else if (d.wall) { st.wall = d.wall; draw3d(true); commit(); } else if (d.floor) { st.floor = d.floor; draw3d(true); commit(); }
+    if (d.add) { if (!dragged) addItem(d.add); } else if (b.id === 'furnish') furnishBox(); else if (b.id === 'showroom') startShow(false); else if (d.req) requestBox(d.req); else if (b.id === 'share') shareRoom(); else if (d.group) { group = d.group; itemsTab(); } else if (d.open) addOpening(d.open); else if (d.wall) { st.wall = d.wall; draw3d(true); commit(); } else if (d.floor) { st.floor = d.floor; draw3d(true); commit(); }
     else if (d.room) open(d.room); else if (b.id === 'newroom') startBox(false); else if (b.id === 'delroom') { const old = cur, r = st; delete rooms[old]; open(Object.keys(rooms)[0]); toast(t('deleteRoom') + ': ' + (r.name || t('myRoom'))); }
     else if (b.id === 'copy') copy(listText()).then(ok => { if (!ok) { const a = $('#plain'); a.hidden = false; a.value = listText(); a.select(); toast(t('copyFail')); } }); else if (b.id === 'pic') savePic();
   });
   on('#panel', 'input', e => { const i = e.target; if (i.id === 'q') { query = i.value; grid(); } if (i.id === 'wallpick') { st.wall = i.value; draw3d(true); } });
   on('#panel', 'change', e => {
-    const i = e.target; if (i.dataset.size) { const s = readSize('r'); if (s) { resizeRoom(...s); commit(); } else { toast(t('sizeErr')); roomTab(); } }
+    const i = e.target; if (i.id === 'shopsel') { from = i.value; set.from = from; save('settings', set); useShops(); return; } if (i.dataset.size) { const s = readSize('r'); if (s) { resizeRoom(...s); commit(); } else { toast(t('sizeErr')); roomTab(); } }
     if (i.id === 'wallpick') commit(); if (i.id === 'r-name') { st.name = i.value.trim().slice(0, 40); commit(); } if (i.id === 'budget') { const v = num(i.value); st.budget = v > 0 ? Math.round(set.cur === 'USD' ? v * set.rate : v) : 0; commit(); }
     if (i.id === 'extras') { set.extras = i.checked; save('settings', set); render(); } if (i.id === 'rate') { const v = num(i.value); if (v > 100 && v < 100000) set.rate = v; save('settings', set); render(); }
   });
-  on('#shopbtn', 'click', () => { shopOpen = true; shopView(); $('#shop').showModal(); }); on('#shop', 'close', () => { shopOpen = false; render(); }); on('#shop-x', 'click', () => $('#shop').close());
-  on('#shop', 'change', e => {
-    const i = e.target, li = i.closest('[data-sku]'); if (i.id === 'n-kind') return newColors(); if (i.id === 's-name') { shop.name = i.value.trim().slice(0, 60); return save('shop', shop); } if (i.id === 's-phone') { shop.phone = i.value.replace(/[^\d+ ]/g, '').slice(0, 20); return save('shop', shop); }
-    if (!li) return; const p = P(li.dataset.sku), f = i.dataset.f; if (f === 'on') p.on = i.checked; else if (f === 'price') { const v = num(i.value); if (v >= 0) { p.price = Math.round(v); p.ex = false; li.querySelector('i')?.remove(); } i.value = p.price.toLocaleString('en-US'); } else { const v = num(i.value) / 100; if (v >= .02 && v <= 6) p[f] = v; i.value = Math.round(p[f] * 100); li.querySelector('img').dataset.pic = picKey(p); } stockChanged(true);
-  });
-  on('#shop', 'submit', e => { if (e.target.id !== 'f-new') return; e.preventDefault(); const b = PRODUCTS.find(p => p.sku === $('#n-kind').value), v = k => $('#n-' + k).value.trim(), p = clean({ sku: 'my-' + uid(), kind: b.kind, group: b.group, name: { en: v('en') || v('ku'), ckb: v('ku') || v('en') }, w: num(v('w')) / 100, d: num(v('d')) / 100, h: num(v('h')) / 100, price: v('price') === '' ? NaN : num(v('price')), colors: [v('color'), ...b.colors.filter(c => c !== v('color'))] }); if (!p || !p.name.en) return toastShop(t('need')); shop.products.unshift(p); stockChanged(); shopView(); });
-  on('#shop', 'click', e => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 's-export') { const x = JSON.stringify({ app: 'room-planner', name: shop.name, phone: shop.phone, products: shop.products }); copy(x).then(ok => { if (ok) toastShop(t('copied')); else { $('#s-in').value = x; $('#s-in').select(); toastShop(t('copyFail')); } }); }
-    if (b.id === 's-load') { try { const j = JSON.parse($('#s-in').value), L = (Array.isArray(j.products) ? j.products : []).slice(0, 500).map(clean).filter(Boolean); if (j.app !== 'room-planner' || !L.length) throw 0; shop = { name: String(j.name || '').slice(0, 60), phone: String(j.phone || '').replace(/[^\d+ ]/g, '').slice(0, 20), products: [...new Map(L.map(p => [p.sku, p])).values()] }; stockChanged(true); shopView(); toastShop(t('loaded')); } catch { toastShop(t('badImport')); } }
-    if (b.id === 's-reset') { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = t('resetSure'); return; } shop = { name: '', phone: '', products: clone(PRODUCTS) }; stockChanged(true); shopView(); }
-  });
-  addEventListener('keydown', e => { if (e.target.matches('input,textarea,select') || document.querySelector('dialog[open]')) return; const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'; if (z) { e.preventDefault(); e.shiftKey ? step(redoS, undoS) : step(undoS, redoS); } else if (sel && ['Delete', 'Backspace'].includes(e.key)) $('#bar [data-act=del]')?.click(); else if (sel && e.key.toLowerCase() === 'r') $('#bar [data-act=rot]')?.click(); else if (e.key === 'Escape') select(null); });
+  wireShop(on); wireWalk(); wireDrag(); wireBoxes(on);
+  addEventListener('keydown', e => { if (e.target.matches('input,textarea,select') || document.querySelector('dialog[open]')) return; if (walkKey(e, true)) return; const z = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z'; if (z) { e.preventDefault(); e.shiftKey ? step(redoS, undoS) : step(undoS, redoS); } else if (sel && ['Delete', 'Backspace'].includes(e.key)) $('#bar [data-act=del]')?.click(); else if (sel && e.key.toLowerCase() === 'r') $('#bar [data-act=rot]')?.click(); else if (e.key === 'Escape') select(null); });
 }
-const toastShop = m => { const e = $('#shop-msg'); e.textContent = m; setTimeout(() => { if (e.textContent === m) e.textContent = ''; }, 4000); };
-
 // ---------- start ----------
 setLang(set.lang);
 try { V.init($('#view')); } catch (e) { $('#loading').textContent = t('noGl'); throw e; }
 const stage = () => V.setStage(getComputedStyle($('#stage')).backgroundColor); stage(); new MutationObserver(stage).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', stage);
 rooms = load('rooms', null); cur = load('current', null); const first = !load('seen', 0);
 if (!rooms || !Object.keys(rooms).length) { const r = furnished(4, 3, 2.8); r.demo = 1; cur = uid(); rooms = { [cur]: r }; } if (!rooms[cur]) cur = Object.keys(rooms)[0];
-V.onFrame.f = labels; pointers(); wire(); open(cur); $('#loading').remove(); thumbs(); if (first) startBox(true);
-window.app = { V, get st() { return st; }, get sel() { return sel; }, addItem, problems, bill, listText, select, open, size };
+V.onFrame.f = () => { labels(); tags(); }; pointers(); wire(); open(cur); $('#loading').remove(); thumbs(); if (first && !new URLSearchParams(location.search).get('room')) startBox(true); goOnline();
+window.app = { V, get show() { return show; }, get bag() { return bag; }, furnish, startShow, endShow, freeAt, useShops, get st() { return st; }, get sel() { return sel; }, addItem, problems, bill, listText, select, open, size };

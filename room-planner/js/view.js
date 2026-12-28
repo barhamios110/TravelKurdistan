@@ -56,7 +56,7 @@ function applySize() {
 }
 
 // ---------- room ----------
-const frameMat = new THREE.MeshStandardMaterial({ color: '#efeeea', roughness: .4 }), wallMat = new THREE.MeshStandardMaterial({ roughness: .93 }), cutMat = new THREE.MeshStandardMaterial({ color: '#8c8480', roughness: 1 }), ceilMat = new THREE.MeshStandardMaterial({ color: '#f1efea', roughness: 1, side: THREE.BackSide });
+const frameMat = new THREE.MeshStandardMaterial({ color: '#efeeea', roughness: .4 }), wallMat = new THREE.MeshStandardMaterial({ roughness: .93 }), cutMat = new THREE.MeshStandardMaterial({ color: '#8c8480', roughness: 1 }), ceilMat = new THREE.MeshStandardMaterial({ color: '#f1efea', emissive: '#f1ede6', roughness: 1, side: THREE.BackSide });
 const doorMat = new THREE.MeshStandardMaterial({ color: '#dedad2', roughness: .5 }), steel = new THREE.MeshStandardMaterial({ color: '#8d8c88', metalness: 1, roughness: .3 });
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.FrontSide }), sky = new THREE.MeshBasicMaterial({ color: '#dfeaf2', toneMapped: false });
 const bx = (w, h, d, x, y, z, m) => { const e = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); e.position.set(x, y, z); e.receiveShadow = true; return e; };
@@ -112,7 +112,7 @@ function lights() {
   aim(0);
   const L = []; for (const [, o] of items) { const k = KINDS[o.kind].lamp ?? (o.kind === 'nightstand' ? o.h + .25 : null); if (k != null) L.push([o.g.position.x, o.kind === 'pendant' ? o.g.position.y - .02 : Math.min(k, o.h + .25), o.g.position.z]); }
   if (!L.length) L.push([0, s.h - .25, 0]); L.length = Math.min(3, L.length);
-  spots.forEach((p, i) => { p.intensity = night && L[i] ? 5.5 / Math.sqrt(L.length) : 0; if (L[i]) p.position.set(...L[i]); }); lampGlow.emissiveIntensity = night ? 2.6 : .25;
+  spots.forEach((p, i) => { p.intensity = night && L[i] ? 5.5 / Math.sqrt(L.length) : 0; if (L[i]) p.position.set(...L[i]); }); ceilMat.emissiveIntensity = night ? .05 : .42; lampGlow.emissiveIntensity = night ? 2.6 : .25;
 }
 export const setNight = v => { night = v; lights(); touch(); }, isNight = () => night;
 const hal = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
@@ -128,7 +128,7 @@ export function syncItems(list) { // [{id, key, kind, w, d, h, color, x, y, z, r
   const seen = new Set();
   for (const i of list) {
     seen.add(i.id); let o = items.get(i.id);
-    if (!o || o.key !== i.key) { if (o) { itemsG.remove(o.g); free(o.g); } o = { key: i.key, g: buildItem(i.kind, i.w, i.d, i.h, i.color) }; o.g.userData.item = i.id; itemsG.add(o.g); items.set(i.id, o); }
+    if (!o || o.key !== i.key) { if (o) { itemsG.remove(o.g); free(o.g); } o = { key: i.key, g: buildItem(i.kind, i.w, i.d, i.h, i.color, i.photo) }; o.g.userData.item = i.id; itemsG.add(o.g); items.set(i.id, o); }
     o.kind = i.kind; o.h = i.h; o.wall = i.wall; o.g.position.set(i.x, i.y, i.z); o.g.rotation.y = i.r;
   }
   for (const [id, o] of items) if (!seen.has(id)) { itemsG.remove(o.g); free(o.g); items.delete(id); }
@@ -159,10 +159,16 @@ export function frame(reset) {
   }
   hideWalls(); touch(false);
 }
-export function setMode(m) { mode = m; if (m === 'inside') { eye.x = S.w * .28; eye.z = S.l * .3; eye.yaw = Math.atan2(eye.x, eye.z); eye.pitch = -.16; } frame(true); }
+export function setMode(m, at) { mode = m; if (m === 'inside') { [eye.x, eye.z] = at || [S.w * .28, S.l * .3]; eye.yaw = at ? at[2] ?? 0 : Math.atan2(eye.x, eye.z); eye.pitch = -.16; } frame(true); }
+export function lookAt(yaw) { const a = eye.yaw, d = Math.atan2(Math.sin(yaw - a), Math.cos(yaw - a)), t0 = performance.now(), go = () => { const q = Math.min(1, (performance.now() - t0) / 350); eye.yaw = a + d * q * q * (3 - 2 * q); look(); if (q < 1 && mode === 'inside') requestAnimationFrame(go); }; go(); }
+export const getEye = () => ({ ...eye });
+// one walking step; `free(x, z)` says where a person can stand. Trying each axis alone lets you slide along furniture
+export function stepEye(dx, dz, free) {
+  const stuck = !free(eye.x, eye.z), x = eye.x, z = eye.z, lx = S.w / 2 - .25, lz = S.l / 2 - .25;
+  const nx = Math.max(-lx, Math.min(lx, x + dx)), nz = Math.max(-lz, Math.min(lz, z + dz)); if (stuck || free(nx, z)) eye.x = nx; if (stuck || free(eye.x, nz)) eye.z = nz; look(); return Math.hypot(eye.x - x, eye.z - z);
+}
 function look() { cam.position.set(eye.x, 1.55, eye.z); cam.rotation.set(eye.pitch, eye.yaw, 0, 'YXZ'); cam.updateMatrixWorld(); touch(false); }
 export function turn(dx, dy) { const k = cam.fov * Math.PI / 180 / stageH; eye.yaw += dx * k; eye.pitch = Math.max(-1.2, Math.min(1, eye.pitch + dy * k)); look(); }
-export function walkTo(x, z) { const tx = Math.max(-S.w / 2 + .3, Math.min(S.w / 2 - .3, x)), tz = Math.max(-S.l / 2 + .3, Math.min(S.l / 2 - .3, z)), sx = eye.x, sz = eye.z, t0 = performance.now(), go = () => { const q = Math.min(1, (performance.now() - t0) / 450), e = q * q * (3 - 2 * q); eye.x = sx + (tx - sx) * e; eye.z = sz + (tz - sz) * e; look(); if (q < 1 && mode === 'inside') requestAnimationFrame(go); }; go(); }
 export const orbitOn = v => { ctl.enabled = v && mode !== 'inside'; };
 export const wallSeen = i => { if (mode === 'inside') return true; if (mode === 'plan') return true; const [nx, nz] = wallNormal(i), [x, z] = onWall(S, i, 0); return (cam.position.x - x) * nx + (cam.position.z - z) * nz > 0; };
 function hideWalls() {
@@ -214,7 +220,7 @@ export function queueThumb(p, color, cb) { thumbs.push({ p, color, cb }); }
 export const clearThumbs = () => { thumbs = []; };
 function thumb({ p, color, cb }) {
   if (!ts) { ts = new THREE.Scene(); ts.environment = scene.environment; ts.environmentIntensity = .42; tc = new THREE.PerspectiveCamera(20, 1, .1, 60); const L = new THREE.DirectionalLight('#fff6ea', 2.0); L.position.set(3, 5, 4); ts.add(L); }
-  const g = buildItem(p.kind, p.w, p.d, p.h, color); g.traverse(m => { m.castShadow = m.receiveShadow = false; }); ts.add(g);
+  const g = buildItem(p.kind, p.w, p.d, p.h, color, p.photo); g.traverse(m => { m.castShadow = m.receiveShadow = false; }); ts.add(g);
   const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2, flat = p.kind === 'rug';
   tc.position.copy(c).add(new THREE.Vector3(.55, flat ? 1.3 : .5, 1).setLength(r / Math.sin(10 * Math.PI / 180) * .93)); tc.lookAt(c);
   R.setPixelRatio(1); R.setSize(200, 200, false); R.setRenderTarget(null); R.setClearColor(0, 0); const bg = ts.background; ts.background = new THREE.Color('#f1e4e0'); R.render(ts, tc); ts.background = bg; const u = canvas.toDataURL('image/jpeg', .88);

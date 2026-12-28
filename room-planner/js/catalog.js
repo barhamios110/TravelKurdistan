@@ -11,7 +11,8 @@ export const KINDS = {
   chair: { place: 'floor' }, shelf: { place: 'floor', back: true }, desk: { place: 'floor', back: true },
   rug: { place: 'flat' }, curtain: { place: 'window' }, floorlamp: { place: 'floor', lamp: 1.5 },
   pendant: { place: 'ceiling', lamp: 0 }, plant: { place: 'floor' }, picture: { place: 'wall', y: 1.35 },
-  mirror: { place: 'wall', y: .75 }, ac: { place: 'wall', y: 2.2 },
+  mirror: { place: 'wall', y: .75 }, clock: { place: 'wall', y: 1.7 }, pouf: { place: 'floor' }, sidetable: { place: 'floor' }, roundtable: { place: 'floor' },
+  crib: { place: 'floor', back: true }, heater: { place: 'floor', back: true }, fridge: { place: 'floor', back: true }, ac: { place: 'wall', y: 2.2 },
 };
 
 export const FABRICS = { sand: '#b9a588', grey: '#85868a', navy: '#33475e', olive: '#5d6749', clay: '#a2573d', pomegranate: '#8b2740' };
@@ -31,26 +32,43 @@ export const PRODUCTS = [
   p('coffee', 'coffee', 'living', 'Coffee table', 'مێزی ناوەڕاست', 1.1, .6, .42, 120000, W),
   p('tvunit', 'tvunit', 'living', 'TV unit', 'مێزی تەلەفزیۆن', 1.8, .42, .5, 220000, W),
   p('tv55', 'tv', 'living', 'TV, 55 inch', 'تەلەفزیۆن ٥٥ ئینج', 1.23, .06, .71, 480000, ['black']),
+  p('sidetable', 'sidetable', 'living', 'Side table', 'مێزی تەنیشت', .45, .45, .55, 60000, W),
+  p('pouf', 'pouf', 'living', 'Pouf', 'پۆف', .5, .5, .4, 45000, F),
   p('shelf', 'shelf', 'living', 'Bookshelf', 'ڕەفەی کتێب', .8, .3, 1.8, 160000, W),
   p('bed160', 'bed', 'bedroom', 'Double bed', 'قەرەوێڵەی دوو کەسی', 1.7, 2.1, 1.1, 750000, F),
   p('bed90', 'bed', 'bedroom', 'Single bed', 'قەرەوێڵەی یەک کەسی', 1, 2.05, 1, 380000, F),
   p('nightstand', 'nightstand', 'bedroom', 'Nightstand', 'مێزی تەنیشت قەرەوێڵە', .48, .4, .5, 75000, W),
   p('wardrobe', 'wardrobe', 'bedroom', 'Wardrobe', 'کەنتۆر', 1.8, .6, 2.15, 690000, W),
   p('dresser', 'dresser', 'bedroom', 'Dresser', 'کۆمیدی', 1.1, .45, .8, 260000, W),
+  p('crib', 'crib', 'bedroom', 'Baby bed', 'قەرەوێڵەی منداڵ', 1.25, .68, .95, 230000, ['white', 'oak', 'walnut']),
   p('table', 'table', 'dining', 'Dining table', 'مێزی نانخواردن', 1.6, .9, .75, 350000, W),
   p('chair', 'chair', 'dining', 'Dining chair', 'کورسی نانخواردن', .46, .52, .86, 55000, F),
+  p('roundtable', 'roundtable', 'dining', 'Round table', 'مێزی خڕ', 1.1, 1.1, .75, 260000, W),
+  p('fridge', 'fridge', 'dining', 'Fridge', 'سەلاجە', .7, .68, 1.8, 620000, ['white', 'black']),
   p('desk', 'desk', 'dining', 'Desk', 'مێزی نووسین', 1.2, .6, .75, 180000, W),
   p('rug', 'rug', 'decor', 'Carpet, 2 × 3 m', 'فەرشی ٢ × ٣', 3, 2, .015, 190000, ['red', 'blue', 'natural']),
   p('rugS', 'rug', 'decor', 'Carpet, 1.5 × 2.2 m', 'فەرشی ١٫٥ × ٢٫٢', 2.2, 1.5, .015, 120000, ['red', 'blue', 'natural']),
   p('curtain', 'curtain', 'decor', 'Curtains, pair', 'پەردە', 2, .16, 2.5, 85000, F),
   p('picture', 'picture', 'decor', 'Framed picture', 'تابلۆ', .7, .04, .9, 40000, ['oak', 'dark', 'black']),
   p('mirror', 'mirror', 'decor', 'Mirror', 'ئاوێنە', .7, .04, 1.2, 70000, ['brass', 'black', 'oak']),
+  p('clock', 'clock', 'decor', 'Wall clock', 'کاتژمێری دیوار', .4, .05, .4, 30000, ['black', 'brass', 'oak']),
   p('plant', 'plant', 'decor', 'Plant in a pot', 'ڕووەک بە گوڵدان', .5, .5, 1.3, 35000, ['white', 'clay', 'black']),
   p('floorlamp', 'floorlamp', 'light', 'Floor lamp', 'گڵۆپی سەر زەوی', .42, .42, 1.6, 65000, ['black', 'brass', 'white']),
   p('pendant', 'pendant', 'light', 'Ceiling lamp', 'گڵۆپی سەقف', .5, .5, .8, 90000, ['black', 'brass', 'white']),
+  p('heater', 'heater', 'light', 'Heater', 'سۆپا', .55, .45, .75, 140000, ['black', 'white']),
   p('ac', 'ac', 'light', 'Split AC', 'سپلیت', .85, .22, .3, 550000, ['white']),
 ];
 export const GROUPS = ['living', 'bedroom', 'dining', 'decor', 'light'];
+
+// "Furnish for me": kinds in order of importance
+export const SETS = {
+  living: ['sofa', 'rug', 'coffee', 'tvunit', 'tv', 'curtain', 'armchair', 'floorlamp', 'picture', 'plant', 'pendant', 'ac', 'sidetable'],
+  diwan: ['diwan', 'diwan', 'rug', 'coffee', 'curtain', 'diwan', 'heater', 'tv', 'pendant', 'picture', 'clock'],
+  bedroom: ['bed', 'wardrobe', 'curtain', 'nightstand', 'nightstand', 'rug', 'dresser', 'mirror', 'pendant', 'ac', 'plant'],
+  dining: ['table', 'chair', 'chair', 'chair', 'chair', 'pendant', 'curtain', 'picture', 'plant', 'clock', 'fridge'],
+  office: ['desk', 'chair', 'shelf', 'curtain', 'floorlamp', 'picture', 'plant', 'rug', 'clock', 'ac'],
+  baby: ['crib', 'dresser', 'curtain', 'rug', 'armchair', 'shelf', 'picture', 'pouf', 'floorlamp', 'clock'],
+};
 
 // per square metre, example prices
 export const FLOORS = {

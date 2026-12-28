@@ -1,0 +1,87 @@
+// Zhûr server: serves the app, keeps shop catalogues, shared rooms and customer requests.
+// No packages needed. Start:  INVITE_CODE=choose-a-secret node server/server.js
+import http from 'node:http';
+import { promises as fs, createReadStream, mkdirSync } from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DATA = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'server', 'data'));
+const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
+for (const d of ['shops', 'orders', 'rooms']) mkdirSync(path.join(DATA, d), { recursive: true });
+const OPEN = ['index.html', 'js', 'assets', 'vendor']; // the only things visitors can download
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const ID = /^[a-z0-9]{6,24}$/, rid = (n = 10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % a.length]).join(''); };
+const file = (k, id) => path.join(DATA, k, id + '.json');
+const read = async (k, id) => { if (!ID.test(id)) return null; try { return JSON.parse(await fs.readFile(file(k, id), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
+const write = async (k, id, v) => { const f = file(k, id), tmp = `${f}.${rid(6)}.tmp`; await fs.writeFile(tmp, JSON.stringify(v), { mode: 0o600 }); await fs.rename(tmp, f); };
+const all = async k => (await Promise.all((await fs.readdir(path.join(DATA, k))).filter(f => f.endsWith('.json')).map(f => read(k, f.slice(0, -5))))).filter(Boolean);
+// one change at a time per shop, so two saves cannot overwrite each other
+const locks = new Map(); const locked = (k, f) => { const p = (locks.get(k) || Promise.resolve()).catch(() => {}).then(f); locks.set(k, p); return p.finally(() => { if (locks.get(k) === p) locks.delete(k); }); };
+
+class Bad extends Error { constructor(code, msg) { super(msg); this.code = code; } }
+const str = (v, n) => String(v ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+const scrypt = (p, salt) => new Promise((ok, no) => crypto.scrypt(p, salt, 32, (e, k) => e ? no(e) : ok(k)));
+const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+const same = (a, b) => { const x = Buffer.from(sha(a)), y = Buffer.from(sha(b)); return crypto.timingSafeEqual(x, y); };
+const hits = new Map(); setInterval(() => hits.clear(), 10 * 60e3).unref();
+const limit = (req, what, max) => { const ip = TRUST ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : req.socket.remoteAddress, k = what + ip, n = (hits.get(k) || 0) + 1; hits.set(k, n); if (n > max) throw new Bad(429, 'too many tries, wait 10 minutes'); };
+async function body(req, max) { if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Bad(415, 'json only'); let n = 0; const b = []; for await (const c of req) { n += c.length; if (n > max) throw new Bad(413, 'too large'); b.push(c); } try { const j = JSON.parse(Buffer.concat(b)); if (!j || typeof j !== 'object') throw 0; return j; } catch { throw new Bad(400, 'bad json'); } }
+async function session(shop) { const t = rid(40); shop.tokens = (shop.tokens || []).filter(x => x.until > Date.now()).slice(-9); shop.tokens.push({ h: sha(t), until: Date.now() + 30 * 864e5 }); await write('shops', shop.id, shop); return { token: `${shop.id}.${t}`, id: shop.id }; }
+async function auth(req) { const [id, t] = String(req.headers.authorization || '').replace(/^Bearer /, '').split('.'), s = id && t && await read('shops', id); if (!s || !(s.tokens || []).some(x => x.h === sha(t) && x.until > Date.now())) throw new Bad(401, 'please log in'); return s; }
+
+function product(p, id) {
+  const n = Number, ok = p && /^[a-z]{2,12}$/.test(p.kind) && ['w', 'd', 'h'].every(k => n(p[k]) >= .005 && n(p[k]) <= 6) && n(p.price) >= 0 && n(p.price) < 1e10; if (!ok) return null;
+  const sku = str(p.sku, 60).replace(/[^\w-]/g, ''), photo = typeof p.photo === 'string' && p.photo.length < 150000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photo) ? p.photo : undefined;
+  return { sku: sku.startsWith(id + '-') ? sku : `${id}-${sku || rid(6)}`, kind: p.kind, group: str(p.group, 12), name: { en: str(p.name?.en, 60), ckb: str(p.name?.ckb, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: Math.round(n(p.price)), colors: (Array.isArray(p.colors) ? p.colors : []).filter(c => typeof c === 'string' && /^(#[0-9a-f]{6}|[a-z]{2,12})$/i.test(c)).slice(0, 12), on: p.on === true, ex: p.ex === true, photo };
+}
+const pub = s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products.filter(p => p.on && !p.ex) });
+
+const API = {
+  'GET health': async () => ({ ok: true, app: 'zhur', join: !!INVITE }),
+  'GET shops': async () => (await all('shops')).map(pub).filter(s => s.products.length),
+  'POST join': async req => {
+    limit(req, 'join', 10); const b = await body(req, 5e3); if (!INVITE || !same(str(b.code, 100), INVITE)) throw new Bad(403, 'wrong invite code');
+    const name = str(b.name, 60), pass = String(b.password || ''); if (name.length < 2 || pass.length < 8 || pass.length > 200) throw new Bad(400, 'name, and a password of 8 letters or more');
+    return locked('join', async () => { if ((await all('shops')).some(s => s.name.toLowerCase() === name.toLowerCase())) throw new Bad(409, 'this shop name is taken'); const salt = rid(20); return session({ id: rid(8), name, city: str(b.city, 40), phone: str(b.phone, 20).replace(/[^\d+ ]/g, ''), salt, pass: (await scrypt(pass, salt)).toString('hex'), products: [] }); });
+  },
+  'POST login': async req => {
+    limit(req, 'login', 20); const b = await body(req, 5e3), name = str(b.name, 60).toLowerCase(), s = (await all('shops')).find(x => x.name.toLowerCase() === name), k = await scrypt(String(b.password || '').slice(0, 200), s ? s.salt : 'none');
+    if (!s || !crypto.timingSafeEqual(k, Buffer.from(s.pass, 'hex'))) throw new Bad(403, 'wrong name or password'); return locked(s.id, async () => session(await read('shops', s.id)));
+  },
+  'POST logout': async req => { const s = await auth(req), h = sha(req.headers.authorization.split('.')[1]); return locked(s.id, async () => { const x = await read('shops', s.id); x.tokens = x.tokens.filter(t => t.h !== h); await write('shops', x.id, x); return { ok: true }; }); },
+  'GET shop': async req => { const s = await auth(req); return { id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products }; },
+  'PUT shop': async req => {
+    const id = (await auth(req)).id, b = await body(req, 12e6); if (!Array.isArray(b.products) || b.products.length > 500) throw new Bad(400, 'up to 500 items');
+    const L = b.products.map(p => product(p, id)); if (L.some(p => !p)) throw new Bad(400, 'an item has a wrong size or price');
+    return locked(id, async () => { const s = await read('shops', id); s.products = L; s.phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); s.city = str(b.city, 40); await write('shops', id, s); return { ok: true, saved: L.length }; });
+  },
+  'POST rooms': async req => { limit(req, 'room', 40); const b = await body(req, 2e5), id = rid(12); if (!b.room || typeof b.room !== 'object') throw new Bad(400, 'no room'); await write('rooms', id, { room: b.room, at: Date.now() }); return { id }; },
+  'POST orders': async req => {
+    limit(req, 'order', 15); const b = await body(req, 2e5), s = ID.test(String(b.shop)) && await read('shops', b.shop); if (!s) throw new Bad(404, 'no such shop');
+    const name = str(b.name, 60), phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); if (!name || phone.replace(/\D/g, '').length < 7) throw new Bad(400, 'name and phone number');
+    const have = pub(s).products, lines = []; for (const l of (Array.isArray(b.items) ? b.items : []).slice(0, 100)) { const p = have.find(q => q.sku === l.sku), n = Math.min(99, Math.max(1, Math.round(Number(l.n)) || 1)); if (p) lines.push({ sku: p.sku, name: p.name, n, price: p.price }); } if (!lines.length) throw new Bad(400, 'no items from this shop');
+    const o = { id: rid(12), shop: s.id, at: Date.now(), name, phone, note: str(b.note, 400), lines, total: lines.reduce((a, l) => a + l.n * l.price, 0), room: b.room && typeof b.room === 'object' ? b.room : null, done: false }; await write('orders', o.id, o); return { ok: true, total: o.total };
+  },
+  'GET orders': async req => { const s = await auth(req); return (await all('orders')).filter(o => o.shop === s.id).sort((a, b) => b.at - a.at).slice(0, 200); },
+};
+async function api(req, parts) {
+  const key = `${req.method} ${parts[0]}`; if (parts.length === 1 && Object.hasOwn(API, key)) return API[key](req);
+  if (key === 'GET rooms' && parts.length === 2) { const r = await read('rooms', parts[1]); if (!r) throw new Bad(404, 'no such room'); return r; }
+  if (key === 'POST orders' && parts[2] === 'done') { const s = await auth(req), o = await read('orders', parts[1]); if (!o || o.shop !== s.id) throw new Bad(404, 'no such request'); const b = await body(req, 1e3); o.done = b.done === true; await write('orders', o.id, o); return { ok: true }; }
+  throw new Bad(404, 'not found');
+}
+export const server = http.createServer(async (req, res) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin');
+  const json = (c, v) => { if (!res.headersSent) res.writeHead(c, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(v)); };
+  try {
+    const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.startsWith('/api/')) return json(200, await api(req, p.slice(5).split('/')));
+    if (!['GET', 'HEAD'].includes(req.method)) throw new Bad(405, 'no');
+    const rel = path.posix.normalize(p).replace(/^\/+/, '') || 'index.html', f = path.resolve(ROOT, rel); if (!OPEN.includes(rel.split('/')[0]) || !f.startsWith(ROOT + path.sep) || rel.includes('\\')) throw new Bad(404, 'not found');
+    const st = await fs.stat(f).catch(() => null); if (!st?.isFile()) throw new Bad(404, 'not found'); const tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
+    res.setHeader('ETag', tag); res.setHeader('Cache-Control', /^(assets|vendor)/.test(rel) ? 'public, max-age=604800' : 'no-cache'); if (req.headers['if-none-match'] === tag) { res.writeHead(304); return res.end(); }
+    res.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Content-Length': st.size }); if (req.method === 'HEAD') return res.end(); createReadStream(f).pipe(res);
+  } catch (e) { if (e instanceof Bad) json(e.code, { error: e.message }); else if (e instanceof URIError) json(400, { error: 'bad address' }); else { console.error(e); json(500, { error: 'server error' }); } }
+});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`Zhûr is on http://localhost:${PORT}` + (INVITE ? '' : '\nSet INVITE_CODE to let shops join.')));
