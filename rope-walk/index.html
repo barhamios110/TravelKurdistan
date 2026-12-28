@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Rope Walk</title>
+<meta name="claude:search" content="A 3D rope walking game. Balance a man with a long pole on a rope between two city rooftops at sunset while wind and pigeons push him. Hold the left or right side of the screen, or A and D. Realistic warm evening look, for phone and PC.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1714;color:#fff4e4;font:500 19px/1.35 "Barlow Condensed","Arial Narrow",sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.top{position:fixed;inset:0 0 auto;padding:max(14px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));display:grid;grid-template-columns:1fr minmax(0,340px) 1fr;gap:12px;align-items:start;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 1px 6px #0009}
+#hud.on .top,#hud.on .low{opacity:1}
+.mid{text-align:center}#level{font-weight:700;font-size:28px;line-height:1}
+.track{height:5px;border-radius:3px;background:#fff4e447;margin-top:9px;overflow:hidden;box-shadow:0 1px 4px #0005}.track i{display:block;height:100%;background:#ffc874;transform-origin:left;transform:scaleX(0)}
+button,select{font:inherit;font-weight:600;color:inherit;border:0;border-radius:10px;min-height:48px;padding:0 20px;background:#fff4e424;cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #ffc874;outline-offset:2px}select option{color:#1d1714}
+#pauseBtn{justify-self:end;pointer-events:auto;width:48px;padding:0;background:#1d171466;display:grid;place-items:center}
+.low{position:fixed;inset:auto 0 0;padding:0 16px max(20px,env(safe-area-inset-bottom));display:grid;justify-items:center;gap:10px;pointer-events:none;opacity:0;transition:opacity .4s;text-shadow:0 1px 6px #000a}
+#meter{width:min(270px,62vw);height:26px;position:relative;container-type:inline-size}#meter:before{content:"";position:absolute;inset:11px 0;border-radius:2px;background:linear-gradient(90deg,#e0492f,#fff4e4aa 32% 68%,#e0492f)}#meter:after{content:"";position:absolute;left:50%;top:7px;width:2px;height:12px;margin-left:-1px;background:#fff4e4}
+#needle{position:absolute;left:50%;top:2px;width:10px;height:22px;margin-left:-5px;border-radius:5px;background:#ffc874;box-shadow:0 1px 5px #0007}.hot #needle{background:#ff6a45}
+#tip{position:fixed;left:50%;top:21%;transform:translateX(-50%);width:max-content;max-width:88vw;text-align:center;font-weight:600;font-size:25px;opacity:0;transition:opacity .35s;pointer-events:none;text-shadow:0 2px 10px #000c}#tip.on{opacity:1}
+#grab{position:fixed;left:50%;top:27%;transform:translateX(-50%);width:min(320px,82vw);text-align:center;pointer-events:none;font-weight:700;font-size:30px;line-height:1.1;text-shadow:0 2px 10px #000c}#grab .track{height:12px;border-radius:6px}
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:24px max(24px,env(safe-area-inset-right)) max(34px,env(safe-area-inset-bottom)) max(24px,6vw);background:linear-gradient(0deg,#1a100be0,#1a100b66 38%,#1a100b00 62%);pointer-events:none}.panel>*{pointer-events:auto;max-width:420px}
+h1,h2{margin:0;font-weight:700;line-height:.95;letter-spacing:-.01em;text-shadow:0 2px 18px #0008}h1{font-size:clamp(60px,13vw,108px)}h2{font-size:clamp(44px,9vw,70px)}p{margin:0;font-size:21px}
+.go{background:#ffc874;color:#2a160a;font-size:24px;font-weight:700;min-height:58px;width:min(100%,300px)}.row{display:flex;flex-wrap:wrap;gap:10px}.row label{display:flex;align-items:center;gap:10px}
+@media(min-width:900px) and (min-height:560px){.panel{justify-content:center;background:linear-gradient(90deg,#1a100bcc,#1a100b00 58%)}}
+@media(max-height:480px){h1{font-size:52px}h2{font-size:40px}p{font-size:18px}.panel{gap:9px;padding-bottom:16px;background:linear-gradient(90deg,#1a100bcc,#1a100b00 65%)}.go{min-height:48px}}
+#load{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:6px;background:#1d1714;text-align:center}#load .track{width:220px}
+#fps{position:fixed;left:16px;bottom:max(16px,env(safe-area-inset-bottom));font-variant-numeric:tabular-nums;text-shadow:0 1px 4px #000}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="Game view"></canvas>
+<div id="hud">
+  <div class="top"><div>Falls <b id="falls">0</b><br>Saves <b id="saves">0</b></div><div class="mid"><div id="level">Level 1</div><div class="track"><i id="prog"></i></div></div>
+    <button id="pauseBtn" aria-label="Pause"><svg width="18" height="20" viewBox="0 0 18 20" fill="currentColor"><rect x="1" width="5" height="20" rx="1.5"/><rect x="12" width="5" height="20" rx="1.5"/></svg></button></div>
+  <div class="low"><div id="meter"><div id="needle"></div></div></div>
+</div>
+<div id="tip" role="status"></div>
+<div id="grab" hidden><span id="grabText"></span><div class="track"><i id="grip"></i></div></div>
+<div id="fps" hidden></div>
+<section class="panel" id="menu" hidden><h1>Rope Walk</h1><p id="best"></p><button class="go" id="play">Start walking</button><p>Hold left or right to balance. Hold both to stop and steady yourself.</p></section>
+<section class="panel" id="pause" hidden><h2>Paused</h2><button class="go" id="resume">Keep walking</button><div class="row"><button id="restart">Start again</button><button id="soundBtn">Sound on</button><button id="fpsBtn">Show fps</button><label>Picture <select id="quality"><option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div></section>
+<section class="panel" id="done" hidden><h2>You made it across</h2><p id="doneText"></p><button class="go" id="next">Next level</button></section>
+<section class="panel" id="fell" hidden><h2>You fell</h2><p id="fellText"></p><button class="go" id="again">Try again</button></section>
+<div id="load"><h2>Rope Walk</h2><span id="loadText">Loading the city</span><div class="track"><i id="bar"></i></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
