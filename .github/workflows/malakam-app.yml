@@ -5,7 +5,9 @@ on:
   push:
     paths: ['room-planner/**', '.github/workflows/malakam-app.yml']
 permissions: { contents: read }
-concurrency: { group: malakam-${{ github.ref }}, cancel-in-progress: true }
+concurrency:
+  group: malakam-${{ github.ref }}
+  cancel-in-progress: true
 defaults: { run: { working-directory: room-planner/mobile } }
 jobs:
   android:
