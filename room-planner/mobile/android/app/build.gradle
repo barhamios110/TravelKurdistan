@@ -7,14 +7,17 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// the version number lives in release.json, the signing key only in GitHub secrets
+def rel = new groovy.json.JsonSlurper().parse(file('../../release.json'))
+
 android {
     namespace = "com.malakam.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "com.malakam.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode rel.code as Integer
+        versionName rel.version
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,8 +25,20 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        upload {
+            if (System.getenv('ANDROID_KEY_FILE')) {
+                storeFile file(System.getenv('ANDROID_KEY_FILE'))
+                storeType 'pkcs12'
+                storePassword System.getenv('ANDROID_KEY_PASSWORD')
+                keyAlias 'malakam'
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (System.getenv('ANDROID_KEY_FILE')) signingConfig signingConfigs.upload
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

@@ -61,3 +61,7 @@ Customers see a shop's items only when the item is shown and has the shop's own 
 | Three.js 0.186.0 | threejs.org | MIT, `vendor/LICENSE` |
 | Vazirmatn font | github.com/rastikerdar/vazirmatn | OFL, `assets/OFL-Vazirmatn.txt` |
 | Furniture, carpets, picture, porcelain tile | made for this project | |
+
+### Google Play
+
+`mobile/release.json` holds the version. Changing it makes GitHub sign the app and send it to a test track with `mobile/play.mjs`. `code` must go up by 1 every time. It needs three GitHub secrets: `ANDROID_KEY` and `ANDROID_KEY_PASSWORD` (made by `mobile/make-key.sh`, on your own computer) and `PLAY_SERVICE_ACCOUNT`. Texts and pictures for the store are in `store/`.
