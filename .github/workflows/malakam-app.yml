@@ -31,4 +31,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci && npm run build && npx cap sync ios
-      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO -quiet build
+      - name: Build for a real iPhone, without a signature
+        run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet build
+      - name: Pack the IPA
+        run: |
+          mkdir -p out/Payload && cp -R build/Build/Products/Release-iphoneos/App.app out/Payload/
+          test -f out/Payload/App.app/public/index.html && test -f out/Payload/App.app/PrivacyInfo.xcprivacy
+          lipo -info out/Payload/App.app/App
+          cd out && zip -qry Malakam-unsigned.ipa Payload && ls -l
+      - uses: actions/upload-artifact@v4
+        with: { name: malakam-iphone-unsigned, path: room-planner/mobile/out/Malakam-unsigned.ipa }
