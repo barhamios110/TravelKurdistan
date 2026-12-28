@@ -8,9 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { make3d } from './make3d.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DATA = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'server', 'data'));
-const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
-for (const d of ['shops', 'orders', 'rooms', 'stats']) mkdirSync(path.join(DATA, d), { recursive: true });
-const OPEN = ['index.html', 'privacy.html', 'js', 'assets', 'vendor']; // the only things visitors can download
+const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', ADMIN = process.env.ADMIN_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
+for (const d of ['shops', 'orders', 'rooms', 'stats', 'reports']) mkdirSync(path.join(DATA, d), { recursive: true });
+const OPEN = ['index.html', 'privacy.html', 'admin.html', 'js', 'assets', 'vendor']; // the only things visitors can download
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
 const ID = /^[a-z0-9]{6,24}$/, rid = (n = 10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % a.length]).join(''); };
 const file = (k, id) => path.join(DATA, k, id + '.json');
@@ -36,7 +36,8 @@ function product(p, id) {
   const sku = str(p.sku, 60).replace(/[^\w-]/g, ''), photo = typeof p.photo === 'string' && p.photo.length < 150000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photo) ? p.photo : undefined;
   return { sku: sku.startsWith(id + '-') ? sku : `${id}-${sku || rid(6)}`, kind: p.kind, group: str(p.group, 12), name: { en: str(p.name?.en, 60), ckb: str(p.name?.ckb, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: Math.round(n(p.price)), colors: (Array.isArray(p.colors) ? p.colors : []).filter(c => typeof c === 'string' && /^(#[0-9a-f]{6}|[a-z]{2,12})$/i.test(c)).slice(0, 12), on: p.on === true, ex: p.ex === true, photo, ...(typeof p.model === 'string' && /^[a-z0-9]{12}$/.test(p.model) ? { model: p.model, turn: [1, 2, 3].includes(p.turn) ? p.turn : 0 } : {}) };
 }
-const pub = s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products.filter(p => p.on && !p.ex) });
+const pub = s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.off ? [] : s.products.filter(p => p.on && !p.ex && !s.banned?.includes(p.sku)) });
+const boss = req => { const c = String(req.headers.authorization || '').replace(/^Admin /, ''); if (!ADMIN || !same(c, ADMIN)) { limit(req, 'admin', 10); throw new Bad(403, 'wrong admin code'); } }; // the owner of Malakam
 
 const M = make3d({ DATA, read, write, all, rid, locked, Bad });
 // how often customers put each item in a room, counted per day. No customer details are kept
@@ -53,7 +54,7 @@ const API = {
   'POST modelfile': async req => { limit(req, 'model', 30); const s = await auth(req); return M.upload(s.id, new URL(req.url, 'http://x').searchParams.get('sku'), await raw(req, 25e6)); },
   'POST close': async req => { // the shop deletes its own account and everything in it
     limit(req, 'login', 20); const s = await auth(req), b = await body(req, 5e3), k = await scrypt(String(b.password || '').slice(0, 200), s.salt); if (!crypto.timingSafeEqual(k, Buffer.from(s.pass, 'hex'))) throw new Bad(403, 'wrong password');
-    return locked(s.id, async () => { delete tally[s.id]; await M.wipe(s.id); for (const o of await all('orders')) if (o.shop === s.id) await fs.rm(file('orders', o.id), { force: true }); await fs.rm(file('stats', s.id), { force: true }); await fs.rm(file('shops', s.id), { force: true }); return { ok: true }; });
+    return locked(s.id, async () => { delete tally[s.id]; await M.wipe(s.id); for (const o of await all('orders')) if (o.shop === s.id) await fs.rm(file('orders', o.id), { force: true }); await fs.rm(file('stats', s.id), { force: true }); for (const q of await all('reports')) if (q.shop === s.id) await fs.rm(file('reports', q.id), { force: true }); await fs.rm(file('shops', s.id), { force: true }); return { ok: true }; });
   },
   'GET health': async () => ({ ok: true, app: 'malakam', join: !!INVITE }),
   'GET shops': async () => (await all('shops')).map(pub).filter(s => s.products.length),
@@ -67,7 +68,7 @@ const API = {
     if (!s || !crypto.timingSafeEqual(k, Buffer.from(s.pass, 'hex'))) throw new Bad(403, 'wrong name or password'); return locked(s.id, async () => session(await read('shops', s.id)));
   },
   'POST logout': async req => { const s = await auth(req), h = sha(req.headers.authorization.split('.')[1]); return locked(s.id, async () => { const x = await read('shops', s.id); x.tokens = x.tokens.filter(t => t.h !== h); await write('shops', x.id, x); return { ok: true }; }); },
-  'GET shop': async req => { const s = await auth(req); return { id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products }; },
+  'GET shop': async req => { const s = await auth(req); return { id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products, off: !!s.off, banned: s.banned || [] }; },
   'PUT shop': async req => {
     const id = (await auth(req)).id, b = await body(req, 12e6); if (!Array.isArray(b.products) || b.products.length > 500) throw new Bad(400, 'up to 500 items');
     const L = b.products.map(p => product(p, id)); if (L.some(p => !p)) throw new Bad(400, 'an item has a wrong size or price'); for (const p of L) if (p.model && !await M.owns(id, p.model)) { delete p.model; delete p.turn; }
@@ -79,6 +80,18 @@ const API = {
     const name = str(b.name, 60), phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); if (!name || phone.replace(/\D/g, '').length < 7) throw new Bad(400, 'name and phone number');
     const have = pub(s).products, lines = []; for (const l of (Array.isArray(b.items) ? b.items : []).slice(0, 100)) { const p = have.find(q => q.sku === l.sku), n = Math.min(99, Math.max(1, Math.round(Number(l.n)) || 1)); if (p) lines.push({ sku: p.sku, name: p.name, n, price: p.price }); } if (!lines.length) throw new Bad(400, 'no items from this shop');
     const o = { id: rid(12), shop: s.id, at: Date.now(), name, phone, note: str(b.note, 400), lines, total: lines.reduce((a, l) => a + l.n * l.price, 0), room: b.room && typeof b.room === 'object' ? b.room : null, done: false }; await write('orders', o.id, o); return { ok: true, total: o.total };
+  },
+  'POST reports': async req => { // a customer reports an item. We do not keep who did it
+    limit(req, 'report', 10); const b = await body(req, 5e3), s = ID.test(String(b.shop)) && await read('shops', b.shop), p = s && pub(s).products.find(q => q.sku === b.sku); if (!p) throw new Bad(404, 'no such item'); if (!['photo', 'scam', 'bad', 'other'].includes(b.reason)) throw new Bad(400, 'no reason');
+    const L = (await all('reports')).filter(q => q.shop === s.id && q.sku === p.sku); if (L.length < 20) { const id = rid(12); await write('reports', id, { id, shop: s.id, sku: p.sku, reason: b.reason, note: str(b.note, 300), at: Date.now() }); } return { ok: true };
+  },
+  'GET admin': async req => {
+    boss(req); const S = await all('shops'); return { shops: S.map(s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, off: !!s.off, items: s.products.filter(p => p.on && !p.ex).length })), reports: (await all('reports')).sort((a, b) => b.at - a.at).slice(0, 200).map(q => { const s = S.find(x => x.id === q.shop), p = s?.products.find(x => x.sku === q.sku); return { ...q, shopName: s?.name, name: p?.name, price: p?.price, photo: p?.photo, gone: !p || !!s.banned?.includes(q.sku) }; }) };
+  },
+  'POST admin': async req => {
+    boss(req); const b = await body(req, 5e3), shop = String(b.shop || '');
+    if (b.do === 'done') { if (ID.test(String(b.report))) await fs.rm(file('reports', b.report), { force: true }); return { ok: true }; } if (!['remove', 'restore', 'pause', 'resume'].includes(b.do)) throw new Bad(400, 'unknown');
+    return locked(shop, async () => { const s = await read('shops', shop); if (!s) throw new Bad(404, 'no such shop'); const sku = str(b.sku, 60), L = new Set(s.banned || []); if (b.do === 'remove') L.add(sku); if (b.do === 'restore') L.delete(sku); s.banned = [...L]; if (b.do === 'pause') s.off = true; if (b.do === 'resume') s.off = false; await write('shops', s.id, s); return { ok: true }; });
   },
   'GET orders': async req => { const s = await auth(req); return (await all('orders')).filter(o => o.shop === s.id).sort((a, b) => b.at - a.at).slice(0, 200); },
 };

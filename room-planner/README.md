@@ -30,6 +30,7 @@ A shop adds 1 to 4 photos of an item. The server sends them to [Meshy](https://d
 
 | Setting | Meaning |
 |---|---|
+| `ADMIN_CODE` | opens `/admin.html`: reports from customers, remove an item, pause a shop. The installer makes one |
 | `MESHY_API_KEY` | from meshy.ai, needs their Pro plan. Empty: photos to 3D is off, own GLB files still work |
 | `MODELS_PER_SHOP` | new models per shop per month, default 10 |
 | `MODELS_PER_MONTH` | for all shops together, default 60. One model costs about 30 Meshy credits |

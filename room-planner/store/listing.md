@@ -31,4 +31,4 @@ In Kurdish, Arabic and English. No account needed to plan a room. No ads.
 - **App access:** planning a room needs no login. The shop part does: make a test shop on malakam.com and give Google its name and password.
 - **Data collected:** name and phone number (only when a customer sends a request to a shop, needed for that, passed to that shop); photos and other content (added by shops); item counts per shop, not linked to a person. Sent over HTTPS. Not used for ads.
 - **Account deletion:** in the app: Shop, Dashboard, Delete my shop account. Web page: https://malakam.com/privacy.html
-- **Content rating:** no violence, gambling or adult content. Shops can add photos and descriptions that others see.
+- **Content rating:** no violence, gambling or adult content. Shops can add photos and descriptions that others see. Users can report an item and hide a shop inside the app (from version 1.1): answer Yes to both. The owner checks reports at malakam.com/admin.html.

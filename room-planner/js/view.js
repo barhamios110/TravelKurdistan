@@ -170,6 +170,15 @@ export function stepEye(dx, dz, free) {
 }
 function look() { cam.position.set(eye.x, 1.55, eye.z); cam.rotation.set(eye.pitch, eye.yaw, 0, 'YXZ'); cam.updateMatrixWorld(); touch(false); }
 export function turn(dx, dy) { const k = cam.fov * Math.PI / 180 / stageH; eye.yaw += dx * k; eye.pitch = Math.max(-1.2, Math.min(1, eye.pitch + dy * k)); look(); }
+// a slow look around, for the home screen and the first steps
+let sway = null; const falls = new Map();
+export function look2(on) { sway = on && !matchMedia('(prefers-reduced-motion:reduce)').matches ? { t0: 0, yaw: eye.yaw, at: null } : null; }
+function swing(t) {
+  if (!sway.t0) { sway.t0 = t; sway.at = cam.position.clone().sub(ctl.target); } const q = (t - sway.t0) / 14000, a = Math.sin(Math.min(1, q) * Math.PI * 2) * (mode === 'inside' ? .6 : .5);
+  if (mode === 'inside') { eye.yaw = sway.yaw + a; look(); } else if (mode === '3d') { const v = sway.at.clone().applyAxisAngle(cam.up, a); cam.position.copy(ctl.target).add(v); cam.lookAt(ctl.target); touch(false); } if (q >= 1) sway = null;
+}
+export function dropIn(id) { const o = items.get(id); if (o && !matchMedia('(prefers-reduced-motion:reduce)').matches) { falls.set(o, { t0: 0, y: o.g.position.y }); o.g.position.y += .5; } }
+function fall(t) { for (const [o, f] of falls) { f.t0 ||= t; const q = Math.min(1, (t - f.t0) / 380), e = 1 - (1 - q) ** 3; o.g.position.y = f.y + .5 * (1 - e); if (q >= 1) falls.delete(o); } touch(); }
 export const orbitOn = v => { ctl.enabled = v && mode !== 'inside'; };
 export const wallSeen = i => { if (mode === 'inside') return true; if (mode === 'plan') return true; const [nx, nz] = wallNormal(i), [x, z] = onWall(S, i, 0); return (cam.position.x - x) * nx + (cam.position.z - z) * nz > 0; };
 function hideWalls() {
@@ -206,7 +215,7 @@ function show() { quad.material = showMat; showMat.uniforms.t.value = accum.text
 let thumbs = [];
 function loop(t) {
   requestAnimationFrame(loop); if (!S || !stageW || document.hidden) return;
-  if (mode !== 'inside') ctl.update();
+  if (mode !== 'inside') ctl.update(); if (sway) swing(t); if (falls.size) fall(t);
   R.info.reset();
   if (dirty) {
     dirty = false; hideWalls(); direct(); onFrame.f && onFrame.f();

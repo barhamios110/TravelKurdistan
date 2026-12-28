@@ -25,9 +25,10 @@ if [ ! -f "$ENVF" ]; then
   (umask 077; printf 'PORT=%s\nHOST=127.0.0.1\nTRUST_PROXY=1\nDATA_DIR=%s\nINVITE_CODE=%s\n' "$P" "$DATA" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" > "$ENVF")
 fi
 grep -q '^MESHY_API_KEY=' "$ENVF" || printf 'MESHY_API_KEY=\nMODELS_PER_SHOP=10\nMODELS_PER_MONTH=60\n' >> "$ENVF"
+grep -q '^ADMIN_CODE=.' "$ENVF" || printf 'ADMIN_CODE=%s\n' "$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" >> "$ENVF"
 PORT=$(sed -n 's/^PORT=//p' "$ENVF")
 
-for d in js assets vendor server index.html privacy.html package.json README.md; do rm -rf "${APP:?}/$d.new"; cp -r "$SRC/$d" "$APP/$d.new"; rm -rf "${APP:?}/$d"; mv "$APP/$d.new" "$APP/$d"; done
+for d in js assets vendor server index.html privacy.html admin.html package.json README.md; do rm -rf "${APP:?}/$d.new"; cp -r "$SRC/$d" "$APP/$d.new"; rm -rf "${APP:?}/$d"; mv "$APP/$d.new" "$APP/$d"; done
 rm -rf "$APP/server/data"; chown -R root:root "$APP"; chmod -R u=rwX,go=rX "$APP"
 
 cat > /etc/systemd/system/malakam.service <<U
@@ -70,4 +71,4 @@ systemctl stop malakam.service 2>/dev/null || true; chown -R malakam-app:malakam
 systemctl daemon-reload; systemctl enable --quiet malakam.service malakam-backup.timer; systemctl restart malakam.service; systemctl start malakam-backup.timer
 for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:$PORT/api/health" 2>/dev/null | grep -q malakam && OK=1 && break; sleep .5; done
 [ "${OK:-}" = 1 ] || { echo "Malakam did not start. Send this to Claude:"; journalctl -u malakam -n 20 --no-pager; exit 1; }
-echo; echo "Malakam is running."; echo "  Reverse Proxy URL for CloudPanel:  http://127.0.0.1:$PORT"; echo "  Invite code for shops (keep it private):  $(sed -n 's/^INVITE_CODE=//p' "$ENVF")"
+echo; echo "Malakam is running."; echo "  Reverse Proxy URL for CloudPanel:  http://127.0.0.1:$PORT"; echo "  Invite code for shops (keep it private):  $(sed -n 's/^INVITE_CODE=//p' "$ENVF")"; echo "  Your admin code for https://malakam.com/admin.html (never share it):  $(sed -n 's/^ADMIN_CODE=//p' "$ENVF")"
