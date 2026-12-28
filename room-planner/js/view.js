@@ -44,13 +44,16 @@ export function init(cv) {
   new ResizeObserver(resize).observe(canvas.parentElement);
   requestAnimationFrame(loop);
 }
-export function setStage(color) { scene.background = new THREE.Color(color); touch(); }
+let plainBg = null, softBg = null;
+export function setStage(color) { // the soft picture goes through tone mapping, the direct one does not: prepare a colour that ends up the same
+  plainBg = new THREE.Color(color); const m = Math.min(plainBg.r, plainBg.g, plainBg.b), off = m > .04 ? .04 : Math.sqrt(m / 6.25) - m, e = R.toneMappingExposure; softBg = new THREE.Color().setRGB((plainBg.r + off) / e, (plainBg.g + off) / e, (plainBg.b + off) / e, THREE.LinearSRGBColorSpace); scene.background = plainBg; touch();
+}
 export function touch(sh = true) { dirty = true; n = 0; if (sh) shadowsDirty = true; }
 function resize() {
   const r = canvas.parentElement.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
   const first = !stageW; stageW = r.width; stageH = r.height; pr = first ? Math.min(devicePixelRatio || 1, 2) : pr; applySize(); if (S) frame(first);
 }
-export function fit(w, h) { stageW = w; stageH = h; applySize(); frame(true); }
+export function fit(w, h, edge = 120) { stageW = w; stageH = h; applySize(); frame(true, edge); }
 function applySize() {
   R.setPixelRatio(pr); R.setSize(stageW, stageH, false); const w = canvas.width, h = canvas.height; accum.setSize(w, h); sampleRT.setSize(w, h);
   cam.aspect = stageW / stageH; cam.updateProjectionMatrix(); touch(false);
@@ -143,13 +146,13 @@ export function setOutline(rects, bad) { // [{x, y, z, r, w, d, up}] frames on t
 }
 
 // ---------- camera ----------
-export function frame(reset) {
+export function frame(reset, edge = 120) { // edge: space kept free for buttons, in pixels
   if (!S || !stageW) return; const a = stageW / stageH;
   ctl.enabled = mode !== 'inside'; ctl.enableRotate = mode === '3d'; cam.near = .05;
   ctl.touches.ONE = mode === 'plan' ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE; ctl.mouseButtons.LEFT = mode === 'plan' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
   if (mode === 'inside') { cam.fov = a < 1 ? 78 : 60; cam.updateProjectionMatrix(); look(); }
   else {
-    cam.fov = mode === 'plan' ? 12 : 30; cam.updateProjectionMatrix(); const f = Math.tan(cam.fov * Math.PI / 360), fv = Math.max(.5, 1 - 120 / stageH);
+    cam.fov = mode === 'plan' ? 12 : 30; cam.updateProjectionMatrix(); const f = Math.tan(cam.fov * Math.PI / 360), fv = Math.max(.5, 1 - edge / stageH);
     if (mode === 'plan') { const D = Math.max((S.l / 2 + .5) / f, (S.w / 2 + .5) / f / a) + S.h; ctl.target.set(0, 0, 0); cam.position.set(0, D, .001); ctl.minPolarAngle = 0; }
     else if (reset) {
       const dir = new THREE.Vector3(.62, .74, 1).normalize(), r = new THREE.Vector3(), u = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0); r.crossVectors(up, dir).normalize(); u.crossVectors(dir, r); let D = 0; const c = new THREE.Vector3(0, S.h * .36, 0);
@@ -208,7 +211,7 @@ function direct() { aim(0); if (shadowsDirty) { R.shadowMap.needsUpdate = true; 
 function sample() {
   // the still picture is the average of many frames with the light and the pixel grid moved a little: real soft shadows
   const i = n; aim(i); if (i) { cam.setViewOffset(canvas.width, canvas.height, hal(i, 2) - .5, hal(i, 3) - .5, canvas.width, canvas.height); }
-  R.shadowMap.needsUpdate = true; R.setRenderTarget(sampleRT); R.render(scene, cam); cam.clearViewOffset(); shadowsDirty = true;
+  R.shadowMap.needsUpdate = true; R.setRenderTarget(sampleRT); scene.background = softBg; R.render(scene, cam); scene.background = plainBg; cam.clearViewOffset(); shadowsDirty = true;
   quad.material = copyMat; copyMat.uniforms.t.value = sampleRT.texture; copyMat.uniforms.a.value = 1 / (n + 1); R.autoClear = false; R.setRenderTarget(accum); R.render(quad, quadCam); R.setRenderTarget(null); n++;
 }
 function show() { quad.material = showMat; showMat.uniforms.t.value = accum.texture; R.setRenderTarget(null); R.autoClear = false; R.render(quad, quadCam); R.autoClear = true; }
@@ -236,6 +239,6 @@ function thumb({ p, color, cb }) {
   R.setPixelRatio(1); R.setSize(200, 200, false); R.setRenderTarget(null); R.setClearColor(0, 0); const bg = ts.background; ts.background = new THREE.Color('#f1e4e0'); R.render(ts, tc); ts.background = bg; const u = canvas.toDataURL('image/jpeg', .88);
   ts.remove(g); free(g); R.setPixelRatio(pr); R.setSize(stageW, stageH, false); shadowsDirty = true; cb(u);
 }
-export function picture() { // finish the soft picture, then hand it over
-  const old = pr; pr = Math.max(2, pr); applySize(); outline.visible = false; n = 0; for (let i = 0; i < 32; i++) sample(); show(); const u = canvas.toDataURL('image/jpeg', .93); outline.visible = true; pr = old; applySize(); touch(); return u;
+export function picture(soft = 32) { // finish the soft picture, then hand it over
+  const old = pr; pr = Math.max(2, pr); applySize(); outline.visible = false; n = 0; for (let i = 0; i < soft; i++) sample(); show(); const u = canvas.toDataURL('image/jpeg', .93); outline.visible = true; pr = old; applySize(); touch(); return u;
 }

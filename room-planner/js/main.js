@@ -3,6 +3,7 @@ import { KINDS, PRODUCTS, GROUPS, FLOORS, PAINTS, PAINT_PRICE, SETS, FABRICS, WO
 import { t, lang, setLang, nameOf, num, LANGS } from './i18n.js';
 import * as N from './online.js';
 import * as M from './model3d.js';
+import * as Pg from './pages.js';
 
 const $ = s => document.querySelector(s), esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem('room.' + k)) ?? d; } catch { return d; } }, save = (k, v) => { try { localStorage.setItem('room.' + k, JSON.stringify(v)); return true; } catch { return false; } };
@@ -90,9 +91,9 @@ function autoPlace(i) {
 }
 
 // ---------- saving, undo ----------
-function commit() { if (show) return; const j = JSON.stringify(st); if (j === mark) return; undoS.push(mark); if (undoS.length > 60) undoS.shift(); redoS = []; mark = j; store(); render(); }
+function commit() { if (show) return; const j = JSON.stringify(st); if (j === mark) return; delete st.demo; st.at = Date.now(); undoS.push(mark); if (undoS.length > 60) undoS.shift(); redoS = []; mark = JSON.stringify(st); store(); render(); syncSoon(); }
 function store() { if (show) return; const used = new Set(st.items.map(i => i.sku)); st.kept = Object.fromEntries([...used].map(k => [k, P(k)]).filter(e => e[1] && !PRODUCTS.some(p => p.sku === e[0] && !shop.products.includes(p) && e[1] === p))); rooms[cur] = st; save('rooms', rooms); save('current', cur); }
-function step(a, b) { if (!a.length) return; b.push(mark); mark = a.pop(); st = JSON.parse(mark); sel = null; store(); draw3d(true); render(); }
+function step(a, b) { if (!a.length) return; b.push(mark); mark = a.pop(); st = JSON.parse(mark); st.at = Date.now(); mark = JSON.stringify(st); sel = null; syncSoon(); store(); draw3d(true); render(); }
 function open(id) { cur = id; st = rooms[id]; mark = JSON.stringify(st); undoS = []; redoS = []; sel = null; draw3d(true, true); render(); store(); }
 
 // ---------- 3D ----------
@@ -214,10 +215,10 @@ function bar() {
 function render() {
   if (intro) return; document.documentElement.lang = lang; document.title = t('brand'); document.documentElement.dir = t('dir'); document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.l)); e.title = t(e.dataset.l); });
   for (const e of document.querySelectorAll('.lang')) e.value = lang; $('#cur').textContent = set.cur === 'IQD' ? 'USD' : 'IQD'; $('#undo').disabled = !undoS.length; $('#redo').disabled = !redoS.length;
-  if (show) { $('#bagn').textContent = bag.length ? t('inBag', { n: bag.length }) : ''; bar(); return; } $('#total b').textContent = fmt(bill().total); $('#daynight').textContent = t(V.isNight() ? 'day' : 'night');
+  if (show) { $('#bagn').textContent = bag.length ? t('inBag', { n: bag.length }) : ''; bar(); return; } $('#total b').textContent = $('#tcost').textContent = fmt(bill().total); $('#rname').textContent = st.name || t('myRoom'); $('#tabs').innerHTML = Pg.tabs(atHome() ? ({ mine: 'me', acc: 'me', item: 'shops' })[pg] || pg : 'room'); $('#daynight').textContent = t(V.isNight() ? 'day' : 'night');
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab)); for (const k of ['items', 'room', 'list']) $('#t-' + k).hidden = k !== tab;
   document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === V.getMode()));
-  if (tab === 'items') { if (!$('#grid') || $('#t-items').dataset.s !== lang + set.cur) { itemsTab(); $('#t-items').dataset.s = lang + set.cur; } } else if (tab === 'room') roomTab(); else costTab(); bar(); if (atHome()) home();
+  if (tab === 'items') { if (!$('#grid') || $('#t-items').dataset.s !== lang + set.cur) { itemsTab(); $('#t-items').dataset.s = lang + set.cur; } } else if (tab === 'room') roomTab(); else costTab(); bar(); if (atHome()) page();
 }
 function labels() { // room sizes along the two near edges
   const e = [$('#lw'), $('#ll')], on = V.getMode() !== 'inside'; const c = V.camera().position, f = (el, p, v) => { const [x, y, ok] = V.project(...p); el.hidden = !on || !ok; el.textContent = `${v.toFixed(2)} m`; el.style.transform = `translate(${x}px,${y}px) translate(-50%,-50%)`; };
@@ -232,10 +233,10 @@ function useShops() { // items from every shop on the server, from one shop, or 
 }
 async function loadShops() { shops = (await N.call('GET', 'shops')).map(s => ({ id: String(s.id), name: String(s.name), city: String(s.city || ''), phone: String(s.phone || ''), products: (s.products || []).map(clean).filter(Boolean) })).filter(s => s.products.length && !hidden.includes(s.id)); if (from && from !== 'ex' && !shops.some(s => s.id === from)) from = ''; useShops(); }
 async function goOnline() {
-  if (!await N.connect()) return; await loadShops().catch(() => {}); const id = new URLSearchParams(location.search).get('room');
+  if (!await N.connect()) return; sync().catch(() => {}); await loadShops().catch(() => {}); const id = new URLSearchParams(location.search).get('room');
   if (id && /^[a-z0-9]{12}$/.test(id)) { try { const r = cleanRoom((await N.call('GET', 'rooms/' + id)).room); if (r) { addRoom(r); toast(t('openCopy')); } } catch (e) { toast(e.message); } history.replaceState(null, '', location.pathname); }
 }
-const addRoom = r => { const id = uid(); rooms[id] = r; for (const k in rooms) if (rooms[k].demo) delete rooms[k]; save('seen', 1); leaveHome(); open(id); };
+const addRoom = r => { const id = uid(); r.at = Date.now(); syncSoon(); rooms[id] = r; for (const k in rooms) if (rooms[k].demo) delete rooms[k]; save('seen', 1); leaveHome(); open(id); };
 const sellers = () => { const ids = new Set(st.items.map(i => P(i.sku)?.sku).filter(Boolean)); return shops.filter(s => s.products.some(p => ids.has(p.sku))); };
 function cleanRoom(r) { // a room from a link or a request is untrusted
   const n = (v, a, b, d) => { v = Number(v); return v >= a && v <= b ? v : d; }; if (!r || !(r.w >= 1.5 && r.w <= 12 && r.l >= 1.5 && r.l <= 12)) return null; const hex = c => /^#[0-9a-f]{6}$/i.test(c);
@@ -339,7 +340,7 @@ async function openShop() {
 }
 let door = 'login';
 const phoneOf = v => { let d = String(v).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c)).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/\D/g, '').replace(/^00/, ''); if (/^9640/.test(d)) d = '964' + d.slice(4); if (/^07/.test(d)) d = '964' + d.slice(1); else if (/^7\d{9}$/.test(d)) d = '964' + d; return (/^9647/.test(d) ? d.length === 13 : d.length >= 8 && d.length <= 15) ? d : ''; }; // Iraqi mobiles become 9647…, which WhatsApp needs
-const say = x => t(({ 'wrong name or password': 'e_login', 'wrong invite code': 'e_code', 'this shop name is taken': 'e_taken', 'name, and a password of 8 letters or more': 'e_need', 'too many tries, wait 10 minutes': 'e_many' })[x.message] || (x instanceof TypeError ? 'e_net' : x.message));
+const say = x => t(({ 'wrong name or password': 'e_login', 'wrong invite code': 'e_code', 'this shop name is taken': 'e_taken', 'name, and a password of 8 letters or more': 'e_need', 'too many tries, wait 10 minutes': 'e_many', 'wrong phone or password': 'm_login', 'this phone has an account': 'm_taken', 'a name, a phone number and a password of 8 letters or more': 'm_need', 'write your name': 'm_need', 'wrong password': 'm_old', 'too many rooms in this account': 'm_many' })[x.message] || (x instanceof TypeError ? 'e_net' : x.message));
 function doorView() {
   const join = door === 'join' && N.canJoin, pw = (id, ac) => `<label for="${id}">${t('password')}</label><span class="pw"><input id="${id}" type="password" autocomplete="${ac}"><button type="button" data-eye>${t('peekShow')}</button></span>`, mail = k => `<p class="help">${t(k)} <a href="mailto:support@malakam.com">${t('writeUs')}</a></p>`;
   $('#shop-body').innerHTML = `<div class="gate"><div><h3>${t('gate')}</h3><p class="mute">${t('gateT')}</p><div class="peek" aria-hidden="true">${['sofa3', 'armchair', 'pendant'].map(k => PRODUCTS.find(p => p.sku === k)).filter(Boolean).map(p => `<span><img alt="" ${pics[picKey(p)] ? `src="${pics[picKey(p)]}"` : ''} data-pic="${esc(picKey(p))}">${fmt(p.price)}</span>`).join('')}</div></div>
@@ -441,7 +442,7 @@ function wireMake(on) {
     } catch (x) { b.disabled = false; err(x.message); }
   });
 }
-function requestBox(id) { const s = shops.find(q => q.id === id); $('#auto').querySelector('.in').innerHTML = `<h2>${esc(t('request', { s: s.name }))}</h2><p class="mute">${t('reqTip')}</p><label>${t('yourName')}<input id="q-name" autocomplete="name"></label><label>${t('yourPhone')}<input id="q-phone" type="tel" dir="ltr" autocomplete="tel"></label><label>${t('note')}<textarea id="q-note" rows="2"></textarea></label><p id="q-err" role="alert"></p><div class="acts"><button class="btn main" type="button" data-send="${esc(id)}">${t('send')}</button><button class="btn" data-x type="button">${t('close')}</button></div>`; $('#auto').showModal(); }
+function requestBox(id) { const s = shops.find(q => q.id === id); $('#auto').querySelector('.in').innerHTML = `<h2>${esc(t('request', { s: s.name }))}</h2><p class="mute">${t('reqTip')}</p><label>${t('yourName')}<input id="q-name" autocomplete="name" value="${esc(person()?.name || '')}"></label><label>${t('yourPhone')}<input id="q-phone" type="tel" dir="ltr" autocomplete="tel" value="${esc(person() ? '+' + me.phone : '')}"></label><label>${t('note')}<textarea id="q-note" rows="2"></textarea></label><p id="q-err" role="alert"></p><div class="acts"><button class="btn main" type="button" data-send="${esc(id)}">${t('send')}</button><button class="btn" data-x type="button">${t('close')}</button></div>`; $('#auto').showModal(); }
 function wireBoxes(on) {
   on('#auto', 'submit', e => e.preventDefault());
   on('#auto', 'click', async e => {
@@ -449,7 +450,7 @@ function wireBoxes(on) {
     if (b.dataset.report) { b.disabled = true; try { await N.call('POST', 'reports', { sku: b.dataset.report, shop: b.dataset.shop, reason: $('#a-kind [aria-pressed=true]').dataset.set, note: $('#q-note').value }); $('#auto').close(); toast(t('repSent')); } catch (x) { $('#q-err').textContent = say(x); b.disabled = false; } return; }
     if (b.dataset.set) return document.querySelectorAll('#a-kind button').forEach(q => q.setAttribute('aria-pressed', q === b));
     if (b.id === 'a-go') { const v = num($('#a-budget').value), money = v > 0 ? Math.round(set.cur === 'USD' ? v * set.rate : v) : 0; st.budget = money || st.budget; const n = furnish($('#a-kind [aria-pressed=true]').dataset.set, money, $('#a-clear').checked); $('#auto').close(); toast(n ? t('furnished', { n }) : t('nothingFits')); }
-    if (b.dataset.send) { const ph = phoneOf($('#q-phone').value); if (!ph) { $('#q-err').textContent = t('e_phone'); return; } b.disabled = true; const m = new Map(); for (const i of st.items) m.set(i.sku, (m.get(i.sku) || 0) + 1); try { await N.call('POST', 'orders', { shop: b.dataset.send, name: $('#q-name').value, phone: ph, note: $('#q-note').value, items: [...m].map(([sku, n]) => ({ sku, n })), room: packRoom() }); $('#auto').close(); toast(t('sent')); } catch (x) { $('#q-err').textContent = say(x); b.disabled = false; } }
+    if (b.dataset.send) { const ph = phoneOf($('#q-phone').value); if (!ph) { $('#q-err').textContent = t('e_phone'); return; } b.disabled = true; const m = new Map(); for (const i of st.items) m.set(i.sku, (m.get(i.sku) || 0) + 1); try { await N.my('POST', 'orders', { shop: b.dataset.send, name: $('#q-name').value, phone: ph, note: $('#q-note').value, items: [...m].map(([sku, n]) => ({ sku, n })), room: packRoom() }); $('#auto').close(); toast(t('sent')); } catch (x) { $('#q-err').textContent = say(x); b.disabled = false; } }
   });
   on('#leave', 'click', endShow);
 }
@@ -462,7 +463,7 @@ async function savePic() {
 }
 function startBox(first) { const d = $('#start'); d.dataset.first = first ? 1 : ''; $('#start-x').hidden = first; d.showModal(); }
 const readSize = pre => { const [w, l, h] = ['w', 'l', 'h'].map(k => num($(`#${pre}-${k}`).value)); return w >= 1.5 && w <= 12 && l >= 1.5 && l <= 12 && h >= 2.2 && h <= 4.5 ? [w, l, h].map(v => Math.round(v * 100) / 100) : null; };
-function create(full) { const s = readSize('s'); if (!s) { $('#s-err').textContent = t('sizeErr'); return; } const id = uid(), r = full ? furnished(...s) : blank(...s); if ($('#start').dataset.first) for (const k in rooms) if (rooms[k].demo) delete rooms[k]; rooms[id] = r; $('#start').close(); save('seen', 1); leaveHome(); open(id); tab = 'items'; render(); }
+function create(full) { const s = readSize('s'); if (!s) { $('#s-err').textContent = t('sizeErr'); return; } const id = uid(), r = full ? furnished(...s) : blank(...s); for (const k in rooms) if (rooms[k].demo) delete rooms[k]; r.at = Date.now(); rooms[id] = r; syncSoon(); $('#start').close(); save('seen', 1); leaveHome(); open(id); tab = 'items'; render(); }
 
 function wire() {
   const on = (s, e, f) => $(s).addEventListener(e, f);
@@ -489,7 +490,7 @@ function wire() {
   on('#panel', 'click', e => {
     const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
     if (d.add) { if (!dragged) addItem(d.add); } else if (b.id === 'furnish') furnishBox(); else if (b.id === 'showroom') startShow(false); else if (d.rep) reportBox(d.rep); else if (b.id === 'unhide') { hidden = []; save('hidden', hidden); loadShops().catch(() => {}); } else if (d.req) requestBox(d.req); else if (b.id === 'share') shareRoom(); else if (d.group) { group = d.group; itemsTab(); } else if (d.open) addOpening(d.open); else if (d.wall) { st.wall = d.wall; draw3d(true); commit(); } else if (d.floor) { st.floor = d.floor; draw3d(true); commit(); }
-    else if (d.room) open(d.room); else if (b.id === 'newroom') startBox(false); else if (b.id === 'delroom') { const old = cur, r = st; delete rooms[old]; open(Object.keys(rooms)[0]); toast(t('deleteRoom') + ': ' + (r.name || t('myRoom'))); }
+    else if (d.room) open(d.room); else if (b.id === 'newroom') startBox(false); else if (b.id === 'delroom') { const old = cur, r = st; delete rooms[old]; gone[old] = Date.now(); save('gone', gone); syncSoon(); open(Object.keys(rooms)[0]); toast(t('deleteRoom') + ': ' + (r.name || t('myRoom'))); }
     else if (b.id === 'copy') copy(listText()).then(ok => { if (!ok) { const a = $('#plain'); a.hidden = false; a.value = listText(); a.select(); toast(t('copyFail')); } }); else if (b.id === 'pic') savePic();
   });
   on('#panel', 'input', e => { const i = e.target; if (i.id === 'q') { query = i.value; grid(); } if (i.id === 'wallpick') { st.wall = i.value; draw3d(true); } });
@@ -508,23 +509,90 @@ const plan = r => { // the room from above, drawn from its real sizes
   return `<svg viewBox="${f(-W / 2)} ${f(-L / 2)} ${f(W)} ${f(L)}" aria-hidden="true"><rect x="${f(-r.w / 2)}" y="${f(-r.l / 2)}" width="${f(r.w)}" height="${f(r.l)}" fill="#e9dccb" stroke="${esc(r.wall)}" stroke-width=".3"/><rect x="${f(-r.w / 2 - .15)}" y="${f(-r.l / 2 - .15)}" width="${f(r.w + .3)}" height="${f(r.l + .3)}" fill="none" stroke="#7a6a64" stroke-width=".05"/>${r.openings.map(o => { const [x, z] = V.onWall(r, o.wall, o.u), side = o.wall % 2; return `<rect x="${f(x - (side ? .15 : o.w / 2))}" y="${f(z - (side ? o.w / 2 : .15))}" width="${f(side ? .3 : o.w)}" height="${f(side ? o.w : .3)}" fill="${o.type === 'door' ? '#e9dccb' : '#a9cfe0'}"/>`; }).join('')}${P2.map(([i, p]) => `<rect x="${f(-p.w / 2)}" y="${f(-p.d / 2)}" width="${f(p.w)}" height="${f(p.d)}" rx=".08" transform="translate(${f(i.x)} ${f(i.z)}) rotate(${f(-i.r * 180 / Math.PI)})" fill="${esc(swatch(i.color))}" stroke="#2a141866" stroke-width=".03"/>`).join('')}</svg>`;
 };
 const costOf = r => { const s = st; st = r; const v = bill().total; st = s; return v; };
-const NEXT = '<svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>';
-function home() {
-  const row = (at, a, b) => `<li><button ${at}><span><b>${a}</b><small>${b}</small></span>${NEXT}</button></li>`, L = Object.entries(rooms), keep = $('#home .plans')?.scrollLeft || 0, top = $('#home').scrollTop;
-  $('#home').innerHTML = `<h2>${t('rooms')}</h2><div class="plans">${L.map(([id, r]) => `<button class="plan" data-hroom="${esc(id)}" aria-pressed="${id === cur}">${plan(r)}<b>${esc(r.name || t('myRoom'))}</b><span><bdi dir="ltr">${r.w} × ${r.l} m</bdi></span><span><bdi>${fmt(costOf(r))}</bdi></span></button>`).join('')}<button class="plan new" id="h-add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>${t('newRoom')}</button></div>
-  <button class="btn main" id="h-open">${t('openThis')}</button><h2>${t('ideas')}</h2><ul class="go">${row('id="h-furnish"', t('goFurnish'), t('goFurnishS'))}${row('id="h-walk"', t('showroom'), t('goShowS'))}</ul>
-  <h2>${t('shopsH')}</h2>${shops.length ? `<ul class="go">${shops.map(s => row(`data-hshop="${esc(s.id)}"`, esc(s.name), [esc(s.city), t('nItems', { n: s.products.length })].filter(Boolean).join(' · '))).join('')}</ul>` : `<p class="mute">${t('noShops')}</p>`}<ul class="go">${row('id="h-shop"', t('haveShop'), t('haveShopS'))}</ul>
-  <p class="foot"><a href="${N.inApp ? N.SITE : ''}privacy.html" ${N.inApp ? 'target="_blank" rel="noopener"' : ''}>${t('privacy')}</a><a href="mailto:support@malakam.com">${t('writeUs')}</a></p>`;
-  $('#home .plans').scrollLeft = keep; $('#home').scrollTop = top;
+let pg = 'home', seen1 = null, pq = '', pgroup = 'all'; // which page is open
+const phone = matchMedia('(max-width:760px)'), siteOf = () => N.inApp ? N.SITE : '', calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+const pcard = p => `<button class="pcard" data-see="${esc(p.sku)}"><img alt="" loading="lazy" ${p.photo ? `src="${esc(p.photo)}"` : pics[picKey(p)] ? `src="${pics[picKey(p)]}"` : ''} data-pic="${p.photo ? '' : esc(picKey(p))}"><b>${esc(nameOf(p))}</b>${p.sn ? `<span class="from">${esc(p.sn)}</span>` : ''}<span class="price">${fmt(p.price)}${p.ex ? ` <i>${t('exTag')}</i>` : ''}</span></button>`;
+const shopRows = () => shops.map(s => Pg.row(`data-hshop="${esc(s.id)}"`, esc(s.name), [esc(s.city), t('nItems', { n: s.products.length })].filter(Boolean).join(' · '), 'shops')).join('');
+const onSale = () => shop.products.filter(p => p.on);
+function pgrid() { const q = pq.trim().toLowerCase(); $('#p-grid').innerHTML = onSale().filter(p => (pgroup === 'all' || p.group === pgroup) && (!q || (p.name.en + ' ' + p.name.ckb + ' ' + nameOf(p) + ' ' + (p.sn || '')).toLowerCase().includes(q))).map(pcard).join('') || `<p class="mute">${t('noItems')}</p>`; }
+// a still picture of the room for the home page and the way in, taken again only when the room changed
+let shots1 = {}; function shot(w, h) { const k = [w, h, cur, mark, V.isNight(), getComputedStyle($('#stage')).backgroundColor].join('|'); if (shots1.k !== k) { const r = $('#stage').getBoundingClientRect(); V.fit(w, h, 26); shots1 = { k, u: V.picture(10) }; if (r.width > 2 && r.height > 2) V.fit(r.width, r.height); } return shots1.u; }
+let shotT; function shotSoon() { clearTimeout(shotT); if (phone.matches) shotT = setTimeout(() => { if (atHome() && pg === 'home' && !show && !intro) { const u = shot(358, 230), i = $('.hero img'); if (i && i.src !== u) i.src = u; } }, 380); }
+function page() {
+  const H = $('#home'), keep = $('#home .plans')?.scrollLeft || 0, keep2 = $('#home .strip')?.scrollLeft || 0, top = H.scrollTop; if (!person() && ['mine', 'acc'].includes(pg)) pg = 'me'; if (pg === 'item' && !P(seen1)) pg = 'shops';
+  if (pg === 'acc' && H.dataset.pg === 'acc' && H.dataset.lang === lang) return; H.dataset.pg = pg; H.dataset.lang = lang; // keep what is being typed
+  if (pg === 'home') { const good = onSale(), pick = [...new Map(good.map(p => [p.kind, p])).values()].slice(0, 12); H.innerHTML = Pg.home({ me: person(), name: st.name || t('myRoom'), size: `${st.w} × ${st.l} m`, total: fmt(bill().total), shot: shots1.u, plans: Object.entries(rooms).map(([id, r]) => `<button class="plan" data-hroom="${esc(id)}" aria-pressed="${id === cur}">${plan(r)}<b>${esc(r.name || t('myRoom'))}</b><span><bdi dir="ltr">${r.w} × ${r.l} m</bdi></span><span><bdi>${fmt(costOf(r))}</bdi></span></button>`).join(''), items: pick.map(pcard).join(''), shops: shopRows() }); $('#home .plans').scrollLeft = keep; $('#home .strip').scrollLeft = keep2; shotSoon(); }
+  if (pg === 'shops') { const typing = document.activeElement?.id === 'p-q'; if (typing) return pgrid(); H.innerHTML = Pg.shopsPage({ shops: shopRows(), query: pq, chips: ['all', ...GROUPS].map(g => `<button data-pgroup="${g}" aria-pressed="${g === pgroup}">${t(g)}</button>`).join('') }); pgrid(); }
+  if (pg === 'item') { const p = P(seen1); H.innerHTML = Pg.itemPage({ img: `<img alt="" ${p.photo ? `src="${esc(p.photo)}"` : pics[picKey(p)] ? `src="${pics[picKey(p)]}"` : ''} data-pic="${p.photo ? '' : esc(picKey(p))}">`, name: esc(nameOf(p)), shop: p.sn && esc(p.sn), size: `${cm(p.w)} × ${cm(p.d)} × ${cm(p.h)} cm`, price: fmt(p.price), ex: p.ex, sku: esc(p.sku), rep: !!p.s }); }
+  if (pg === 'me') { H.innerHTML = Pg.mePage({ me: person(), rooms: Object.values(rooms).filter(r => !r.demo).length, site: siteOf() }); syncNote(); }
+  if (pg === 'set') H.innerHTML = Pg.setPage({ set, hidden: hidden.length });
+  if (pg === 'acc') H.innerHTML = Pg.accPage(me);
+  if (pg === 'mine') H.innerHTML = Pg.minePage(!asked ? `<p class="mute">${t('wait')}</p>` : asked.length ? `<ul class="orders">${asked.map(o => `<li><div class="sumrow"><b>${esc(o.shop)}</b><b>${fmt(Number(o.total) || 0)}</b></div><p class="mute"><bdi>${esc(when(Number(o.at)))}</bdi>. ${t(o.done ? 'reqDone' : 'reqWait')}</p><p>${(o.lines || []).map(l => `${Number(l.n)} × ${esc(l.name?.[lang === 'en' ? 'en' : 'ckb'] || l.name?.en || l.name?.ckb || '')}`).join('<br>')}</p>${phoneOf(o.phone) ? `<p><a href="tel:+${phoneOf(o.phone)}" dir="ltr">+${phoneOf(o.phone)}</a></p>` : ''}</li>`).join('')}</ul>` : `<p class="mute">${t('noReq')}</p>`);
+  H.scrollTop = top;
 }
-function goHome() {
-  if (show || intro) return; select(null); document.body.classList.remove('walk', 'min'); document.body.classList.add('home', 'enter'); V.setMode('3d'); goal = null; $('#hint').dataset.t = 'hint3d'; render(); requestAnimationFrame(() => { V.frame(true); V.look2(true); });
+let asked = null;
+function goHome(to) {
+  if (show || intro) return; pg = typeof to === 'string' ? to : 'home'; const was = atHome(); select(null); goal = null; document.body.classList.remove('walk', 'min'); document.body.classList.add('home'); if (!was) { V.setMode('3d'); $('#hint').dataset.t = 'hint3d'; } if (pg === 'mine') { asked = null; N.my('GET', 'myorders').then(L => { asked = L; }).catch(e => { asked = []; toast(say(e)); }).finally(() => { if (atHome() && pg === 'mine') page(); }); }
+  render(); $('#home').scrollTop = 0; if (!calm() && !document.body.classList.contains('enter')) $('#home').animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 190, easing: 'ease-out' }); if (!was) refit(() => { if (!phone.matches && atHome()) V.look2(true); });
 }
-function openRoom() { leaveHome(); tab = 'items'; render(); requestAnimationFrame(() => V.frame(true)); }
+const refit = f => requestAnimationFrame(() => requestAnimationFrame(() => { V.frame(true); f?.(); })); // after the layout has its new size
+function openRoom() { leaveHome(); tab = 'items'; render(); refit(); }
+const go = to => to === 'room' ? atHome() && openRoom() : goHome(to);
+function back() { // the Android back button. False: nothing to go back to
+  if (!$('#auth').hidden) { if (authAt === 'hi') return false; if (authTo) authEnd(); else authPage('hi'); return true; } if (show) { endShow(); return true; } if (document.body.classList.contains('walk')) { $('[data-mode="3d"]').click(); return true; } if (sel) { select(null); return true; } if (intro) { if (introAt) step1(introAt - 1); return !!introAt; }
+  if (!atHome()) { goHome(); return true; } if (pg !== 'home') { goHome({ mine: 'me', acc: 'me', item: 'shops' }[pg] || 'home'); return true; } return false;
+}
+function setLook() { if (set.theme) document.documentElement.dataset.theme = set.theme; else delete document.documentElement.dataset.theme; }
 function wireHome(on) {
-  on('#homebtn', 'click', goHome); on('#stage', 'click', () => { if (atHome()) openRoom(); });
-  on('#home', 'click', e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.hroom) { if (d.hroom === cur) return openRoom(); open(d.hroom); V.look2(true); } else if (b.id === 'h-add') startBox(false); else if (b.id === 'h-open') openRoom(); else if (b.id === 'h-furnish') { openRoom(); furnishBox(); } else if (b.id === 'h-walk') startShow(false); else if (b.id === 'h-shop') openShop(); else if (d.hshop) { from = d.hshop; set.from = from; save('settings', set); useShops(); openRoom(); } });
+  on('#tabs', 'click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.go); }); on('#stage', 'click', () => { if (atHome()) openRoom(); });
+  on('#home', 'click', async e => {
+    const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.go) return go(d.go);
+    if (d.hroom) { if (d.hroom === cur) return openRoom(); open(d.hroom); if (phone.matches) $('#home').scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); else V.look2(true); } else if (b.id === 'h-add' || 'new' in d) startBox(false); else if (b.id === 'h-open' || 'open3d' in d) openRoom(); else if (b.id === 'h-furnish') { openRoom(); furnishBox(); } else if (b.id === 'h-in') { openRoom(); $('[data-mode=inside]').click(); } else if (b.id === 'h-walk') startShow(false); else if (b.id === 'h-shop') openShop();
+    else if (d.hshop) { from = d.hshop; set.from = from; save('settings', set); useShops(); openRoom(); } else if (d.see) { seen1 = d.see; goHome('item'); } else if (d.put) { openRoom(); addItem(d.put); } else if (d.rep) reportBox(d.rep); else if (d.pgroup) { pgroup = d.pgroup; document.querySelectorAll('[data-pgroup]').forEach(x => x.setAttribute('aria-pressed', x === b)); pgrid(); }
+    else if (d.set) { set[d.set] = d.v; if (d.set === 'lang') setLang(d.v); if (d.set === 'theme') setLook(); save('settings', set); render(); $(`#home [data-set=${d.set}][data-v="${d.v}"]`)?.focus({ preventScroll: true }); } else if (b.id === 'p-unhide') { hidden = []; save('hidden', hidden); render(); loadShops().catch(() => {}); }
+    else if (d.auth) authPage(d.auth, 'me'); else if (b.id === 'p-out') { b.disabled = true; await logOut(); b.disabled = false; } else if ('eye' in d) eye(b);
+  });
+  on('#home', 'input', e => { if (e.target.id === 'p-q') { pq = e.target.value; pgrid(); } });
+  on('#home', 'change', e => { const i = e.target; if (i.id === 'p-extras') { set.extras = i.checked; save('settings', set); } if (i.id === 'p-rate') { const v = num(i.value); if (v > 100 && v < 100000) set.rate = v; i.value = set.rate; save('settings', set); } });
+  on('#home', 'submit', async e => { // name, password, delete account
+    e.preventDefault(); const f = e.target, err = f.querySelector('.err'), b = f.querySelector('.btn'); err.textContent = ''; b.disabled = true;
+    try { if (f.id === 'f-name') { me.name = (await N.my('POST', 'me', { name: $('#a-name').value })).name; save('me', me); toast(t('saveIt') + ' ✓'); goHome('me'); } if (f.id === 'f-pass') { if ($('#a-new').value.length < 8) throw new Error(t('m_need')); await N.my('POST', 'mepass', { old: $('#a-old').value, password: $('#a-new').value }); f.reset(); goHome('me'); toast(t('passDone')); }
+    if (f.id === 'f-del') { clearTimeout(syncT); await N.closeMe($('#a-del').value); me = null; save('me', null); save('owner', null); known = {}; goHome('me'); toast(t('delDone')); } } catch (x) { if (N.isMe()) err.textContent = say(x); else goHome('me'); } finally { b.disabled = false; }
+  });
+  on('#auth', 'click', e => { const b = e.target.closest('button'); if (!b) return; const a = b.dataset.auth; if ('eye' in b.dataset) eye(b); else if (a === 'skip') authEnd(); else if (a === 'back') { if (authTo) authEnd(); else authPage('hi', authTo); } else if (a) authPage(a, authTo); });
+  on('#auth', 'submit', e => { e.preventDefault(); enterMe(e.target); });
   on('#intro', 'click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.lang) { set.lang = b.dataset.lang; setLang(set.lang); save('settings', set); return step1(1); } if (b.dataset.skip !== undefined || introAt === 3) return endIntro(); step1(introAt + 1); });
+}
+
+// ---------- the customer's account: rooms are kept on the phone and copied to the server ----------
+let me = load('me', null), gone = load('gone', {}), known = {}, syncT, syncing = null, synced = null, authAt = 'hi', authTo = null; const person = () => N.isMe() && me;
+const eye = b => { const i = b.previousElementSibling, on = i.type === 'password'; i.type = on ? 'text' : 'password'; b.textContent = t(on ? 'peekHide' : 'peekShow'); };
+function syncNote() { const e = $('#synced'); if (e) e.textContent = synced === null ? '' : t(synced ? 'syncOk' : 'syncNo'); }
+function syncSoon() { if (!N.isMe()) return; clearTimeout(syncT); syncT = setTimeout(() => sync().catch(() => {}), 2500); }
+async function sync() { if (!person()) return; while (syncing) await syncing.catch(() => {}); syncing = sync1(); try { await syncing; synced = true; } catch (e) { synced = false; throw e; } finally { syncing = null; syncNote(); } }
+async function sync1() {
+  if (!N.online && !await N.connect()) throw new TypeError('offline'); const who = me.id, mineOnly = Object.entries(rooms).filter(([, r]) => !r.demo); for (const [, r] of mineOnly) r.at ??= Date.now();
+  const lean = r => { const c = clone(r); for (const p of Object.values(c.kept || {})) if (!['rug', 'picture'].includes(p.kind)) delete p.photo; return c; }, out = Object.fromEntries(mineOnly.filter(([k, r]) => known[k] !== r.at).map(([k, r]) => [k, lean(r)]));
+  const j = await N.my('POST', 'save', { rooms: out, gone, have: Object.fromEntries(mineOnly.map(([k, r]) => [k, r.at])) }); if (me?.id !== who) return; for (const k in out) known[k] = out[k].at; let redraw = false, list = false;
+  for (const [k, x] of Object.entries(j.rooms)) if (!(rooms[k]?.at >= x.at) && !(gone[k] >= x.at)) { const r = cleanRoom(x); if (!r) continue; r.at = x.at; rooms[k] = r; known[k] = x.at; list = true; if (k === cur) redraw = true; }
+  for (const [k, at] of Object.entries(j.gone)) { if (rooms[k] && rooms[k].at <= at) { delete rooms[k]; list = true; } gone[k] = Math.max(gone[k] || 0, at); }
+  if (list) { if (Object.values(rooms).some(r => !r.demo)) for (const k in rooms) if (rooms[k].demo) delete rooms[k]; if (!Object.keys(rooms).length) demoRoom(); if (!show && !intro) { if (!rooms[cur]) { cur = Object.keys(rooms)[0]; redraw = true; } if (redraw) open(cur); else { save('rooms', rooms); render(); } } else if (!rooms[cur]) rooms[cur] = stash?.st || st; }
+  save('gone', gone);
+}
+function demoRoom() { const r = furnished(4, 3, 2.8); r.demo = 1; cur = uid(); rooms = { [cur]: r }; }
+let archPic; const behind = v => document.querySelectorAll('body>header,#stage,#home,#side,#tabs').forEach(e => { e.inert = v; });
+function authPage(step, to = null) { // to: the page to go back to. Nothing: this is the first start
+  authAt = step; authTo = to; const A = $('#auth'), was = !A.hidden; A.hidden = false; A.className = step === 'hi' ? '' : 'form1'; if (!was) archPic = shot(320, 400); A.innerHTML = Pg.auth(step, archPic, siteOf()); behind(true);
+  if (!calm()) A.querySelector('.in').animate([{ opacity: 0, transform: was ? 'translateX(16px)' : 'translateY(24px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' }); A.scrollTop = 0; A.querySelector('h1').focus({ preventScroll: true });
+}
+function authEnd() { save('auth', 1); $('#auth').hidden = true; $('#auth').innerHTML = ''; behind(false); if (authTo) return goHome(authTo); if (Object.values(rooms).some(r => !r.demo)) { save('seen', 1); return goHome(); } startBox(true); }
+async function enterMe(f) {
+  const make = authAt === 'new', err = f.querySelector('.err'), b = f.querySelector('.btn.main'), was = b.textContent, no = m => { err.textContent = m; }, ph = phoneOf($('#m-phone').value), password = $('#m-pass').value, name = make && $('#m-name').value.trim(); no('');
+  if (make && (!name || password.length < 8)) return no(t('m_need')); if (!ph) return no(t('e_phone')); b.disabled = true; b.textContent = t('wait');
+  try { if (!N.online && !await N.connect()) throw new TypeError('offline'); me = await N.enter(make ? 'signup' : 'signin', make ? { name, phone: ph, password } : { phone: ph, password }); save('me', me); const old = load('owner', null); if (old && old !== me.id) { gone = {}; demoRoom(); open(cur); } save('owner', me.id); known = {}; await sync().catch(() => {}); authEnd(); } catch (x) { no(say(x)); } finally { b.disabled = false; b.textContent = was; }
+}
+async function logOut() { // the rooms leave this phone only after they are safe in the account
+  try { clearTimeout(syncT); await sync(); } catch (x) { if (N.isMe()) return toast(t('syncNo')); } await N.signout(); me = null; save('me', null); save('owner', null); gone = {}; save('gone', gone); known = {}; synced = null; demoRoom(); open(cur); goHome('me');
 }
 
 // ---------- first steps: the real 3D room shows what the app does ----------
@@ -539,7 +607,7 @@ function step1(n) {
   if (n === 3) { st = furnished(4, 3, 2.8); draw3d(true); V.setMode('inside', [-1.55, 1.1, -.85]); V.look2(true); }
 }
 function startIntro() { intro = true; document.body.classList.add('intro'); step1(0); }
-function endIntro() { clearTimeout(introT); intro = false; V.look2(false); save('intro', 1); document.body.classList.remove('intro', 'enter'); V.setMode('3d'); open(cur); startBox(true); }
+function endIntro() { clearTimeout(introT); intro = false; V.look2(false); save('intro', 1); document.body.classList.remove('intro', 'enter'); V.setMode('3d'); open(cur); if (load('auth', 0)) startBox(true); else authPage('hi'); }
 
 // ---------- reporting an item ----------
 function reportBox(sku) { const p = P(sku), s = shops.find(q => q.id === p?.s); if (!s) return; $('#auto').querySelector('.in').innerHTML = `<h2>${t('repT')}</h2><p class="mute">${esc(nameOf(p))}, ${esc(s.name)}</p><div class="chips wrap" id="a-kind">${['photo', 'scam', 'bad', 'other'].map((k, n) => `<button type="button" data-set="${k}" aria-pressed="${!n}">${t('r_' + k)}</button>`).join('')}</div><label>${t('note')}<textarea id="q-note" rows="2" maxlength="300"></textarea></label><p id="q-err" role="alert"></p><div class="acts"><button class="btn main" type="button" data-report="${esc(sku)}" data-shop="${esc(s.id)}">${t('repSend')}</button><button class="btn" type="button" data-hide="${esc(s.id)}">${esc(t('hideShop', { s: s.name }))}</button><button class="btn" data-x type="button">${t('close')}</button></div>`; $('#auto').showModal(); }
@@ -553,10 +621,10 @@ async function openDoor() { // the door in the logo opens and its light fills th
 }
 
 // ---------- start ----------
-setLang(set.lang);
+setLang(set.lang); setLook();
 try { V.init($('#view')); } catch (e) { $('#loading').textContent = t('noGl'); $('#splash')?.remove(); throw e; }
 const stage = () => V.setStage(getComputedStyle($('#stage')).backgroundColor); stage(); new MutationObserver(stage).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); matchMedia('(prefers-color-scheme: dark)').addEventListener('change', stage);
 rooms = load('rooms', null); cur = load('current', null); const first = !load('seen', 0);
-if (!rooms || !Object.keys(rooms).length) { const r = furnished(4, 3, 2.8); r.demo = 1; cur = uid(); rooms = { [cur]: r }; } if (!rooms[cur]) cur = Object.keys(rooms)[0];
-M.onModel(id => { if (st?.items.some(i => size(i).model === id)) draw3d(); }); V.onFrame.f = () => { labels(); tags(); }; pointers(); wire(); open(cur); $('#loading').remove(); thumbs(); { const link = new URLSearchParams(location.search).get('room'); if (!link) { if (!first) goHome(); else if (!load('intro', 0)) startIntro(); } openDoor().then(() => { if (!link && first && !intro) startBox(true); }); } goOnline();
-window.app = { V, goHome, atHome, phoneOf, get show() { return show; }, get bag() { return bag; }, furnish, startShow, endShow, freeAt, useShops, get st() { return st; }, get sel() { return sel; }, addItem, problems, bill, listText, select, open, size };
+if (!rooms || !Object.keys(rooms).length) demoRoom(); if (!rooms[cur]) cur = Object.keys(rooms)[0];
+M.onModel(id => { if (st?.items.some(i => size(i).model === id)) draw3d(); }); V.onFrame.f = () => { labels(); tags(); }; pointers(); wire(); open(cur); $('#loading').remove(); thumbs(); { const link = new URLSearchParams(location.search).get('room'); if (!link) { if (!first) goHome(); else if (!load('intro', 0)) startIntro(); else if (!load('auth', 0)) authPage('hi'); } openDoor().then(() => { if (!link && first && !intro && $('#auth').hidden) startBox(true); }); } goOnline();
+window.app = { V, goHome, go, back, sync, get me() { return person(); }, get rooms() { return rooms; }, get page() { return pg; }, atHome, phoneOf, get show() { return show; }, get bag() { return bag; }, furnish, startShow, endShow, freeAt, useShops, get st() { return st; }, get sel() { return sel; }, addItem, problems, bill, listText, select, open, size };

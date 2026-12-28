@@ -9,7 +9,7 @@ import { make3d } from './make3d.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DATA = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'server', 'data'));
 const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', ADMIN = process.env.ADMIN_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
-for (const d of ['shops', 'orders', 'rooms', 'stats', 'reports']) mkdirSync(path.join(DATA, d), { recursive: true });
+for (const d of ['shops', 'orders', 'rooms', 'stats', 'reports', 'users', 'saves']) mkdirSync(path.join(DATA, d), { recursive: true });
 const OPEN = ['index.html', 'privacy.html', 'admin.html', 'js', 'assets', 'vendor']; // the only things visitors can download
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
 const ID = /^[a-z0-9]{6,24}$/, rid = (n = 10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % a.length]).join(''); };
@@ -30,6 +30,15 @@ const limit = (req, what, max) => { const ip = TRUST ? String(req.headers['x-for
 async function body(req, max) { if (!/^application\/json/.test(req.headers['content-type'] || '')) throw new Bad(415, 'json only'); let n = 0; const b = []; for await (const c of req) { n += c.length; if (n > max) throw new Bad(413, 'too large'); b.push(c); } try { const j = JSON.parse(Buffer.concat(b)); if (!j || typeof j !== 'object') throw 0; return j; } catch { throw new Bad(400, 'bad json'); } }
 async function session(shop) { const t = rid(40); shop.tokens = (shop.tokens || []).filter(x => x.until > Date.now()).slice(-9); shop.tokens.push({ h: sha(t), until: Date.now() + 30 * 864e5 }); await write('shops', shop.id, shop); return { token: `${shop.id}.${t}`, id: shop.id }; }
 async function auth(req) { const [id, t] = String(req.headers.authorization || '').replace(/^Bearer /, '').split('.'), s = id && t && await read('shops', id); if (!s || !(s.tokens || []).some(x => x.h === sha(t) && x.until > Date.now())) throw new Bad(401, 'please log in'); return s; }
+
+// ---------- customers: a phone number and a password. Their rooms are kept in 'saves' ----------
+const phoneNo = v => { let d = String(v ?? '').replace(/\D/g, '').replace(/^00/, '').replace(/^9640/, '964'); if (/^07/.test(d)) d = '964' + d.slice(1); else if (/^7\d{9}$/.test(d)) d = '964' + d; return (/^9647/.test(d) ? d.length === 13 : d.length >= 8 && d.length <= 15) ? d : ''; };
+const userId = phone => sha('malakam-customer:' + phone).slice(0, 24), okPass = p => typeof p === 'string' && p.length >= 8 && p.length <= 200, isPass = async (p, u) => crypto.timingSafeEqual(await scrypt(String(p || '').slice(0, 200), u ? u.salt : 'none'), Buffer.from(u ? u.pass : '00'.repeat(32), 'hex'));
+const newPass = async (u, p) => { u.salt = rid(20); u.pass = (await scrypt(p, u.salt)).toString('hex'); };
+async function userSession(u) { const k = rid(40); u.tokens = (u.tokens || []).filter(x => x.until > Date.now()).slice(-9); u.tokens.push({ h: sha(k), until: Date.now() + 180 * 864e5 }); await write('users', u.id, u); return { token: `${u.id}.${k}`, id: u.id, name: u.name, phone: u.phone }; }
+async function customer(req, must = true) { const [id, k] = String(req.headers.authorization || '').replace(/^Bearer /, '').split('.'), u = id && k && await read('users', id); if (u && (u.tokens || []).some(x => x.h === sha(k) && x.until > Date.now())) return u; if (must) throw new Bad(401, 'please log in'); return null; }
+const tries = (id, add) => { const k = 'try' + id, n = hits.get(k) || 0; if (n >= 12) throw new Bad(429, 'too many tries, wait 10 minutes'); if (add) hits.set(k, n + 1); };
+const still = async id => { const u = await read('users', id); if (!u) throw new Bad(401, 'please log in'); return u; };
 
 function product(p, id) {
   const n = Number, ok = p && /^[a-z]{2,12}$/.test(p.kind) && ['w', 'd', 'h'].every(k => n(p[k]) >= .005 && n(p[k]) <= 6) && n(p.price) >= 0 && n(p.price) < 1e10; if (!ok) return null;
@@ -56,6 +65,35 @@ const API = {
     limit(req, 'login', 20); const s = await auth(req), b = await body(req, 5e3), k = await scrypt(String(b.password || '').slice(0, 200), s.salt); if (!crypto.timingSafeEqual(k, Buffer.from(s.pass, 'hex'))) throw new Bad(403, 'wrong password');
     return locked(s.id, async () => { delete tally[s.id]; await M.wipe(s.id); for (const o of await all('orders')) if (o.shop === s.id) await fs.rm(file('orders', o.id), { force: true }); await fs.rm(file('stats', s.id), { force: true }); for (const q of await all('reports')) if (q.shop === s.id) await fs.rm(file('reports', q.id), { force: true }); await fs.rm(file('shops', s.id), { force: true }); return { ok: true }; });
   },
+  'POST signup': async req => {
+    limit(req, 'signup', 30); const b = await body(req, 5e3), name = str(b.name, 60), phone = phoneNo(b.phone); if (!name || !phone || !okPass(b.password)) throw new Bad(400, 'a name, a phone number and a password of 8 letters or more');
+    const id = userId(phone); return locked(id, async () => { if (await read('users', id)) throw new Bad(409, 'this phone has an account'); const u = { id, name, phone, at: Date.now() }; await newPass(u, b.password); return userSession(u); });
+  },
+  'POST signin': async req => {
+    limit(req, 'signin', 60); const b = await body(req, 5e3), id = userId(phoneNo(b.phone)); tries(id); const u = await read('users', id); if (!await isPass(b.password, u) || !u) { tries(id, true); throw new Bad(403, 'wrong phone or password'); }
+    return locked(id, async () => userSession(await still(id)));
+  },
+  'POST signout': async req => { const { id } = await customer(req), h = sha(req.headers.authorization.split('.')[1]); return locked(id, async () => { const u = await still(id); u.tokens = u.tokens.filter(x => x.h !== h); await write('users', id, u); return { ok: true }; }); },
+  'POST me': async req => { const { id } = await customer(req), b = await body(req, 5e3), name = str(b.name, 60); if (!name) throw new Bad(400, 'write your name'); return locked(id, async () => { const u = await still(id); u.name = name; await write('users', id, u); return { name }; }); },
+  'POST mepass': async req => { // a new password logs out every other phone
+    const { id } = await customer(req), b = await body(req, 5e3), h = sha(req.headers.authorization.split('.')[1]); if (!okPass(b.password)) throw new Bad(400, 'a name, a phone number and a password of 8 letters or more'); tries(id);
+    return locked(id, async () => { const u = await still(id); if (!await isPass(b.old, u)) { tries(id, true); throw new Bad(403, 'wrong password'); } await newPass(u, b.password); u.tokens = u.tokens.filter(x => x.h === h); await write('users', id, u); return { ok: true }; });
+  },
+  'POST meclose': async req => { // a customer deletes the account, its rooms and its requests
+    const { id } = await customer(req), b = await body(req, 5e3); tries(id);
+    return locked(id, async () => { if (!await isPass(b.password, await still(id))) { tries(id, true); throw new Bad(403, 'wrong password'); } for (const o of await all('orders')) if (o.user === id) await fs.rm(file('orders', o.id), { force: true }); await fs.rm(file('saves', id), { force: true }); await fs.rm(file('users', id), { force: true }); return { ok: true }; });
+  },
+  'POST save': async req => { // the phone sends rooms it changed and the times of those it has, and gets back what is newer here
+    const { id } = await customer(req), b = await body(req, 4e6), own = (o, k) => o && typeof o === 'object' && Object.hasOwn(o, k) ? o[k] : undefined, key = k => /^[a-z0-9]{1,24}$/.test(k), time = v => Math.min(Date.now(), Math.max(0, Number(v) || 0));
+    return locked(id, async () => {
+      await still(id); const f = await read('saves', id) || { rooms: {}, gone: {} };
+      for (const [k, v] of Object.entries(b.gone && typeof b.gone === 'object' ? b.gone : {})) if (key(k)) { const at = time(v), old = own(f.rooms, k); if (!old || old.at <= at) { delete f.rooms[k]; f.gone[k] = Math.max(at, own(f.gone, k) || 0); } }
+      for (const [k, v] of Object.entries(b.rooms && typeof b.rooms === 'object' ? b.rooms : {})) { if (!key(k) || !v || typeof v !== 'object' || !(v.w > 0) || !(v.l > 0)) continue; const at = time(v.at); if (at > (own(f.rooms, k)?.at || 0) && at > (own(f.gone, k) || 0)) { delete f.gone[k]; Object.defineProperty(f.rooms, k, { value: { ...v, at }, enumerable: true, configurable: true, writable: true }); } }
+      if (Object.keys(f.rooms).length > 60 || JSON.stringify(f.rooms).length > 6e6) throw new Bad(413, 'too many rooms in this account'); f.gone = Object.fromEntries(Object.entries(f.gone).sort((x, y) => y[1] - x[1]).slice(0, 200)); await write('saves', id, f);
+      return { rooms: Object.fromEntries(Object.entries(f.rooms).filter(([k, v]) => v.at > (Number(own(b.have, k)) || 0))), gone: f.gone };
+    });
+  },
+  'GET myorders': async req => { const u = await customer(req), S = await all('shops'); return (await all('orders')).filter(o => o.user === u.id).sort((a, b) => b.at - a.at).slice(0, 100).map(o => { const s = S.find(x => x.id === o.shop); return { id: o.id, at: o.at, shop: s?.name || '', phone: s?.phone || '', lines: o.lines, total: o.total, done: o.done }; }); },
   'GET health': async () => ({ ok: true, app: 'malakam', join: !!INVITE }),
   'GET shops': async () => (await all('shops')).map(pub).filter(s => s.products.length),
   'POST join': async req => {
@@ -79,21 +117,24 @@ const API = {
     limit(req, 'order', 15); const b = await body(req, 2e5), s = ID.test(String(b.shop)) && await read('shops', b.shop); if (!s) throw new Bad(404, 'no such shop');
     const name = str(b.name, 60), phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); if (!name || phone.replace(/\D/g, '').length < 7) throw new Bad(400, 'name and phone number');
     const have = pub(s).products, lines = []; for (const l of (Array.isArray(b.items) ? b.items : []).slice(0, 100)) { const p = have.find(q => q.sku === l.sku), n = Math.min(99, Math.max(1, Math.round(Number(l.n)) || 1)); if (p) lines.push({ sku: p.sku, name: p.name, n, price: p.price }); } if (!lines.length) throw new Bad(400, 'no items from this shop');
-    const o = { id: rid(12), shop: s.id, at: Date.now(), name, phone, note: str(b.note, 400), lines, total: lines.reduce((a, l) => a + l.n * l.price, 0), room: b.room && typeof b.room === 'object' ? b.room : null, done: false }; await write('orders', o.id, o); return { ok: true, total: o.total };
+    const u = await customer(req, false), o = { id: rid(12), shop: s.id, ...(u ? { user: u.id } : {}), at: Date.now(), name, phone, note: str(b.note, 400), lines, total: lines.reduce((a, l) => a + l.n * l.price, 0), room: b.room && typeof b.room === 'object' ? b.room : null, done: false }; await write('orders', o.id, o); return { ok: true, total: o.total };
   },
   'POST reports': async req => { // a customer reports an item. We do not keep who did it
     limit(req, 'report', 10); const b = await body(req, 5e3), s = ID.test(String(b.shop)) && await read('shops', b.shop), p = s && pub(s).products.find(q => q.sku === b.sku); if (!p) throw new Bad(404, 'no such item'); if (!['photo', 'scam', 'bad', 'other'].includes(b.reason)) throw new Bad(400, 'no reason');
     const L = (await all('reports')).filter(q => q.shop === s.id && q.sku === p.sku); if (L.length < 20) { const id = rid(12); await write('reports', id, { id, shop: s.id, sku: p.sku, reason: b.reason, note: str(b.note, 300), at: Date.now() }); } return { ok: true };
   },
   'GET admin': async req => {
-    boss(req); const S = await all('shops'); return { shops: S.map(s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, off: !!s.off, items: s.products.filter(p => p.on && !p.ex).length })), reports: (await all('reports')).sort((a, b) => b.at - a.at).slice(0, 200).map(q => { const s = S.find(x => x.id === q.shop), p = s?.products.find(x => x.sku === q.sku); return { ...q, shopName: s?.name, name: p?.name, price: p?.price, photo: p?.photo, gone: !p || !!s.banned?.includes(q.sku) }; }) };
+    boss(req); const S = await all('shops'); return { customers: (await fs.readdir(path.join(DATA, 'users'))).filter(f => f.endsWith('.json')).length, shops: S.map(s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, off: !!s.off, items: s.products.filter(p => p.on && !p.ex).length })), reports: (await all('reports')).sort((a, b) => b.at - a.at).slice(0, 200).map(q => { const s = S.find(x => x.id === q.shop), p = s?.products.find(x => x.sku === q.sku); return { ...q, shopName: s?.name, name: p?.name, price: p?.price, photo: p?.photo, gone: !p || !!s.banned?.includes(q.sku) }; }) };
   },
   'POST admin': async req => {
     boss(req); const b = await body(req, 5e3), shop = String(b.shop || '');
-    if (b.do === 'done') { if (ID.test(String(b.report))) await fs.rm(file('reports', b.report), { force: true }); return { ok: true }; } if (!['remove', 'restore', 'pause', 'resume'].includes(b.do)) throw new Bad(400, 'unknown');
+    if (b.do === 'done') { if (ID.test(String(b.report))) await fs.rm(file('reports', b.report), { force: true }); return { ok: true }; } if (b.do === 'newpass') { // someone forgot a password. Every phone is logged out
+      const kind = b.phone ? 'users' : 'shops', id = b.phone ? userId(phoneNo(b.phone)) : shop, pass = rid(10); return locked(id, async () => { const x = await read(kind, id); if (!x) throw new Bad(404, 'no such account'); await newPass(x, pass); x.tokens = []; await write(kind, id, x); hits.delete('try' + id); return { pass, name: x.name }; });
+    }
+    if (!['remove', 'restore', 'pause', 'resume'].includes(b.do)) throw new Bad(400, 'unknown');
     return locked(shop, async () => { const s = await read('shops', shop); if (!s) throw new Bad(404, 'no such shop'); const sku = str(b.sku, 60), L = new Set(s.banned || []); if (b.do === 'remove') L.add(sku); if (b.do === 'restore') L.delete(sku); s.banned = [...L]; if (b.do === 'pause') s.off = true; if (b.do === 'resume') s.off = false; await write('shops', s.id, s); return { ok: true }; });
   },
-  'GET orders': async req => { const s = await auth(req); return (await all('orders')).filter(o => o.shop === s.id).sort((a, b) => b.at - a.at).slice(0, 200); },
+  'GET orders': async req => { const s = await auth(req); return (await all('orders')).filter(o => o.shop === s.id).sort((a, b) => b.at - a.at).slice(0, 200).map(({ user, ...o }) => o); },
 };
 async function api(req, parts) {
   const key = `${req.method} ${parts[0]}`; if (parts.length === 1 && Object.hasOwn(API, key)) return API[key](req);

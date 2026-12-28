@@ -19,7 +19,7 @@ Type the size of your room, for example 4 m by 3 m. Add sofas, beds, carpets, la
 • Walk through a 3D showroom
 • Shops can show their own items, with photos, prices and 3D models
 
-In Kurdish, Arabic and English. No account needed to plan a room. No ads.
+In Kurdish, Arabic and English. An account is optional: it keeps your rooms safe and opens them on any phone. No ads.
 
 **Arabic, short:** شاهد غرفتك بتقنية 3D قبل الشراء. أضف الأثاث واعرف التكلفة.
 
@@ -28,7 +28,7 @@ In Kurdish, Arabic and English. No account needed to plan a room. No ads.
 # Answers for the forms
 
 - **Ads:** no. **Target age:** 18 and over. **Government, health or finance app:** no.
-- **App access:** planning a room needs no login. The shop part does: make a test shop on malakam.com and give Google its name and password.
-- **Data collected:** name and phone number (only when a customer sends a request to a shop, needed for that, passed to that shop); photos and other content (added by shops); item counts per shop, not linked to a person. Sent over HTTPS. Not used for ads.
-- **Account deletion:** in the app: Shop, Dashboard, Delete my shop account. Web page: https://malakam.com/privacy.html
+- **App access:** planning a room needs no login (tap Continue without account). Give Google two logins: a customer (Profile, Log in: phone number and password) and a test shop (Profile, My shop: shop name and password).
+- **Data collected:** name and phone number (optional: for a customer account, for app functionality and account management; also when a customer sends a request, passed to that shop); saved rooms and requests of an account (other user-generated content, linked to the account); photos and other content (added by shops); item counts per shop, not linked to a person. Sent over HTTPS. Not used for ads.
+- **Account deletion:** customers: Profile, My account, Delete my account. Shops: Profile, My shop, Dashboard, Delete my shop account. Web page: https://malakam.com/privacy.html#delete
 - **Content rating:** no violence, gambling or adult content. Shops can add photos and descriptions that others see. Users can report an item and hide a shop inside the app (from version 1.1): answer Yes to both. The owner checks reports at malakam.com/admin.html.
