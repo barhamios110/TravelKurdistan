@@ -16,7 +16,7 @@ Picture quality is Automatic, Low, Medium or High (pause menu). Automatic also l
 
 ## Files
 - `js/main.js` game rules, camera, controls, quality. `js/walker.js` body, feet and hands (IK). `js/city.js` city, plants, birds. `js/env.js` baked light, haze, windows, colour grade. `js/audio.js` sounds.
-- `tools/` rebuilds the assets: `scene.py` (sizes and layout, metres) -> `bake.py` (light, Blender Cycles) -> `lightmaps.py`, `textures.py`, `walker.py`, `pigeon.py`, `small.py` -> `pack.mjs` (KTX2 and meshopt). Python needs `bpy numpy scipy pillow oidn tbb`; Node needs `ktx2-encoder pngjs meshoptimizer @gltf-transform/{core,extensions,functions}`.
+- `tools/` rebuilds the assets: `scene.py` (sizes and layout, metres) -> `bake.py` (light, Blender Cycles) -> `lightmaps.py`, `textures.py`, `walker.py`, `pigeon.py`, `small.py` -> `pack.mjs` and `pack_far.sh` (KTX2 and meshopt). Python needs `bpy numpy scipy pillow oidn tbb`; Node needs `ktx2-encoder pngjs meshoptimizer @gltf-transform/{core,extensions,functions}`.
 - If the layout changes, the light must be baked again, or shadows land in the wrong place.
 
 ## Where everything came from
