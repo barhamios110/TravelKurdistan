@@ -1,1 +1,1 @@
-{ "name": "zhur", "private": true, "type": "module", "engines": { "node": ">=20" }, "scripts": { "start": "node server/server.js" } }
+{ "name": "malakam", "private": true, "type": "module", "engines": { "node": ">=20" }, "scripts": { "start": "node server/server.js" } }

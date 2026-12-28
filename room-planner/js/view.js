@@ -50,6 +50,7 @@ function resize() {
   const r = canvas.parentElement.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return;
   const first = !stageW; stageW = r.width; stageH = r.height; pr = first ? Math.min(devicePixelRatio || 1, 2) : pr; applySize(); if (S) frame(first);
 }
+export function fit(w, h) { stageW = w; stageH = h; applySize(); frame(true); }
 function applySize() {
   R.setPixelRatio(pr); R.setSize(stageW, stageH, false); const w = canvas.width, h = canvas.height; accum.setSize(w, h); sampleRT.setSize(w, h);
   cam.aspect = stageW / stageH; cam.updateProjectionMatrix(); touch(false);

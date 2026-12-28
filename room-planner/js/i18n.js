@@ -1,6 +1,6 @@
 const T = {
   en: {
-    dir: 'ltr', brand: 'Zhûr', tagline: 'Plan your room in 3D and see the cost',
+    dir: 'ltr', brand: 'Malakam', tagline: 'Plan your room in 3D and see the cost',
     startTitle: 'How big is your room?', width: 'Width', length: 'Length', height: 'Ceiling', m: 'm',
     startFurnished: 'Start with furniture', startEmpty: 'Start empty',
     items: 'Items', room: 'Room', list: 'Cost', shop: 'Shop', done: 'Done',
@@ -27,7 +27,7 @@ const T = {
     login: 'Log in', join: 'New shop', logout: 'Log out', password: 'Password', code: 'Invite code', city: 'City', onlineNote: 'Customers see items that are shown and have your own price.', saved: 'Saved online', saving: 'Saving', saveFail: 'Not saved online', orders: 'Requests', products: 'Items', noOrders: 'No requests yet.', openRoom: 'See the room', markDone: 'Done', reopen: 'Open again', photo: 'Photo', noPhoto: 'Remove photo', photoTip: 'On carpets and pictures the photo also shows in 3D.', copyItem: 'Copy item', deleteItem: 'Delete item', allPrices: 'Change all prices by %', apply: 'Apply', own: 'Own colour', full: 'This device is full. Use fewer photos.', language: 'Language', offline: 'No connection to the shop server',
   },
   ckb: {
-    dir: 'rtl', brand: 'ژوور', tagline: 'ژوورەکەت بە 3D ڕێک بخە و تێچووەکەی ببینە',
+    dir: 'rtl', brand: 'ماڵەکەم', tagline: 'ژوورەکەت بە 3D ڕێک بخە و تێچووەکەی ببینە',
     startTitle: 'ژوورەکەت چەند گەورەیە؟', width: 'پانی', length: 'درێژی', height: 'بەرزی سەقف', m: 'م',
     startFurnished: 'بە کەلوپەلەوە دەست پێ بکە', startEmpty: 'بە بەتاڵی دەست پێ بکە',
     items: 'کەلوپەل', room: 'ژوور', list: 'تێچوو', shop: 'دوکان', done: 'تەواو',
@@ -54,7 +54,7 @@ const T = {
     login: 'چوونەژوورەوە', join: 'دوکانی نوێ', logout: 'چوونەدەرەوە', password: 'وشەی نهێنی', code: 'کۆدی بانگهێشت', city: 'شار', onlineNote: 'کڕیار ئەو کاڵایانە دەبینێت کە پیشان دەدرێن و نرخی خۆتیان هەیە.', saved: 'ئۆنلاین پاشەکەوت کرا', saving: 'پاشەکەوت دەکرێت', saveFail: 'ئۆنلاین پاشەکەوت نەکرا', orders: 'داواکارییەکان', products: 'کاڵاکان', noOrders: 'هێشتا هیچ داواکارییەک نییە.', openRoom: 'ژوورەکە ببینە', markDone: 'تەواو بوو', reopen: 'دووبارە بیکەرەوە', photo: 'وێنە', noPhoto: 'وێنەکە لابە', photoTip: 'لەسەر فەرش و تابلۆ وێنەکە بە 3D یش دەردەکەوێت.', copyItem: 'کاڵاکە کۆپی بکە', deleteItem: 'کاڵاکە بسڕەوە', allPrices: 'گۆڕینی هەموو نرخەکان بە %', apply: 'جێبەجێ بکە', own: 'ڕەنگی خۆم', full: 'شوێنی ئەم ئامێرە پڕ بووە. وێنەی کەمتر بەکاربهێنە.', language: 'زمان', offline: 'پەیوەندی لەگەڵ سێرڤەری دوکانەکان نییە',
   },
   ar: {
-    dir: 'rtl', brand: 'ژوور', tagline: 'خطّط غرفتك بتقنية 3D واعرف التكلفة', startTitle: 'ما حجم غرفتك؟', width: 'العرض', length: 'الطول', height: 'ارتفاع السقف', m: 'م', startFurnished: 'ابدأ مع أثاث', startEmpty: 'ابدأ فارغة',
+    dir: 'rtl', brand: 'ماڵەکەم', tagline: 'خطّط غرفتك بتقنية 3D واعرف التكلفة', startTitle: 'ما حجم غرفتك؟', width: 'العرض', length: 'الطول', height: 'ارتفاع السقف', m: 'م', startFurnished: 'ابدأ مع أثاث', startEmpty: 'ابدأ فارغة',
     items: 'الأثاث', room: 'الغرفة', list: 'التكلفة', shop: 'المتجر', done: 'تم', all: 'الكل', living: 'غرفة المعيشة', bedroom: 'غرفة النوم', dining: 'الطعام والمكتب', decor: 'الديكور', light: 'الإضاءة والتكييف', search: 'ابحث عن قطعة', noItems: 'لا توجد نتائج.', add: 'إضافة',
     view3d: '3D', plan: 'مخطط', inside: 'تجوّل', day: 'نهار', night: 'ليل', hint3d: 'اسحب لتدوير الغرفة. المس قطعة لتحريكها.', hintIn: 'تحرّك بعصا التحكم أو W A S D. اسحب للنظر حولك.',
     size: 'حجم الغرفة', doorsWindows: 'الأبواب والنوافذ', addDoor: 'أضف بابًا', addWindow: 'أضف نافذة', owTip: 'المس بابًا أو نافذة في الغرفة ثم اسحبها على الجدار.', wall: 'لون الجدار', floor: 'الأرضية', other: 'آخر', rooms: 'غرفي', newRoom: 'غرفة جديدة', deleteRoom: 'حذف الغرفة', roomName: 'اسم الغرفة', myRoom: 'غرفتي',

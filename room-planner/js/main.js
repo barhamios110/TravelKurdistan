@@ -210,7 +210,7 @@ function bar() {
   else { const p = size(o), k = K(o).place, f = k === 'floor' || k === 'flat'; b.innerHTML = `<div class="who"><b>${esc(nameOf(p))}</b><bdi>${fmt(p.price)}</bdi></div>${p.colors.length > 1 ? `<div class="sws">${p.colors.map(c => sw(swatch(c), c === o.color, `data-color="${esc(c)}"`)).join('')}</div>` : ''}<div class="tools">${f ? B('rot', 'rotate', I.rot) + B('bit', 'turnLittle', I.bit) : ''}${k === 'wall' ? B('up', 'up', I.up) + B('down', 'down', I.down) : ''}${others(p).length ? B('swap', 'swap', I.swap) : ''}${k === 'window' ? '' : B('dup', 'duplicate', I.dup)}${B('del', 'remove', I.del)}</div>${ok}`; }
 }
 function render() {
-  document.documentElement.lang = lang; document.documentElement.dir = t('dir'); document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.l)); e.title = t(e.dataset.l); });
+  document.documentElement.lang = lang; document.title = t('brand'); document.documentElement.dir = t('dir'); document.querySelectorAll('[data-t]').forEach(e => { e.textContent = t(e.dataset.t); }); document.querySelectorAll('[data-l]').forEach(e => { e.setAttribute('aria-label', t(e.dataset.l)); e.title = t(e.dataset.l); });
   for (const e of document.querySelectorAll('.lang')) e.value = lang; $('#cur').textContent = set.cur === 'IQD' ? 'USD' : 'IQD'; $('#undo').disabled = !undoS.length; $('#redo').disabled = !redoS.length;
   if (show) { $('#bagn').textContent = bag.length ? t('inBag', { n: bag.length }) : ''; bar(); return; } $('#total b').textContent = fmt(bill().total); $('#daynight').textContent = t(V.isNight() ? 'day' : 'night');
   document.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab)); for (const k of ['items', 'room', 'list']) $('#t-' + k).hidden = k !== tab;
@@ -394,7 +394,7 @@ function wireBoxes(on) {
 }
 
 async function savePic() {
-  const u = V.picture(), blob = await (await fetch(u)).blob().catch(() => null), name = 'room.jpg';
+  const u = V.picture(), blob = await (await fetch(u)).blob().catch(() => null), name = 'malakam-room.jpg';
   try { if (window.claude?.use) { const d = await Promise.race([claude.use('downloads'), new Promise(r => setTimeout(r, 2500, null))]); if (d) { await d.save({ filename: name, data: blob }); return; } } else { const a = document.createElement('a'); a.href = u; a.download = name; a.click(); return; } } catch { /* declined: show it instead */ }
   $('#shot img').src = u; $('#shot').showModal();
 }

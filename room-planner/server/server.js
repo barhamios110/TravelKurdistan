@@ -1,4 +1,4 @@
-// Zhûr server: serves the app, keeps shop catalogues, shared rooms and customer requests.
+// Malakam server: serves the app, keeps shop catalogues, shared rooms and customer requests.
 // No packages needed. Start:  INVITE_CODE=choose-a-secret node server/server.js
 import http from 'node:http';
 import { promises as fs, createReadStream, mkdirSync } from 'node:fs';
@@ -10,7 +10,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), D
 const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
 for (const d of ['shops', 'orders', 'rooms']) mkdirSync(path.join(DATA, d), { recursive: true });
 const OPEN = ['index.html', 'js', 'assets', 'vendor']; // the only things visitors can download
-const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8' };
+const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
 const ID = /^[a-z0-9]{6,24}$/, rid = (n = 10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % a.length]).join(''); };
 const file = (k, id) => path.join(DATA, k, id + '.json');
 const read = async (k, id) => { if (!ID.test(id)) return null; try { return JSON.parse(await fs.readFile(file(k, id), 'utf8')); } catch (e) { if (e.code === 'ENOENT') return null; throw e; } };
@@ -38,7 +38,7 @@ function product(p, id) {
 const pub = s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products.filter(p => p.on && !p.ex) });
 
 const API = {
-  'GET health': async () => ({ ok: true, app: 'zhur', join: !!INVITE }),
+  'GET health': async () => ({ ok: true, app: 'malakam', join: !!INVITE }),
   'GET shops': async () => (await all('shops')).map(pub).filter(s => s.products.length),
   'POST join': async req => {
     limit(req, 'join', 10); const b = await body(req, 5e3); if (!INVITE || !same(str(b.code, 100), INVITE)) throw new Bad(403, 'wrong invite code');
@@ -84,4 +84,4 @@ export const server = http.createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': TYPES[f.split('.').pop()] || 'application/octet-stream', 'Content-Length': st.size }); if (req.method === 'HEAD') return res.end(); createReadStream(f).pipe(res);
   } catch (e) { if (e instanceof Bad) json(e.code, { error: e.message }); else if (e instanceof URIError) json(400, { error: 'bad address' }); else { console.error(e); json(500, { error: 'server error' }); } }
 });
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(PORT, () => console.log(`Zhûr is on http://localhost:${PORT}` + (INVITE ? '' : '\nSet INVITE_CODE to let shops join.')));
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) server.listen(PORT, process.env.HOST || '0.0.0.0', () => console.log(`Malakam is on http://localhost:${PORT}` + (INVITE ? '' : '\nSet INVITE_CODE to let shops join.')));
