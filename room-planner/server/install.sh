@@ -23,9 +23,10 @@ if [ ! -f "$ENVF" ]; then
   P=""; for p in $(seq 8090 8130); do if ! (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then P=$p; break; fi; done; [ -n "$P" ] || { echo "No free port between 8090 and 8130."; exit 1; }
   (umask 077; printf 'PORT=%s\nHOST=127.0.0.1\nTRUST_PROXY=1\nDATA_DIR=%s\nINVITE_CODE=%s\n' "$P" "$DATA" "$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" > "$ENVF")
 fi
+grep -q '^MESHY_API_KEY=' "$ENVF" || printf 'MESHY_API_KEY=\nMODELS_PER_SHOP=10\nMODELS_PER_MONTH=60\n' >> "$ENVF"
 PORT=$(sed -n 's/^PORT=//p' "$ENVF")
 
-for d in js assets vendor server index.html package.json README.md; do rm -rf "${APP:?}/$d.new"; cp -r "$SRC/$d" "$APP/$d.new"; rm -rf "${APP:?}/$d"; mv "$APP/$d.new" "$APP/$d"; done
+for d in js assets vendor server index.html privacy.html package.json README.md; do rm -rf "${APP:?}/$d.new"; cp -r "$SRC/$d" "$APP/$d.new"; rm -rf "${APP:?}/$d"; mv "$APP/$d.new" "$APP/$d"; done
 rm -rf "$APP/server/data"; chown -R root:root "$APP"; chmod -R u=rwX,go=rX "$APP"
 
 cat > /etc/systemd/system/malakam.service <<U

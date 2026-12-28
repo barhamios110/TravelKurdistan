@@ -1,6 +1,7 @@
 // Every item is built from its real size, so a shop can type 240 × 95 × 80 cm and get its own sofa.
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { want, loaded, fit } from './model3d.js';
 import { FABRICS, WOODS, METALS, RUGS } from './catalog.js';
 
 const TL = new THREE.TextureLoader();
@@ -233,7 +234,7 @@ const MAKE = {
 };
 // a shop's own photo printed on its carpet or picture
 const photoMat = u => once('ph-' + u.length + u.slice(-60), () => { const t = TL.load(u, () => onTexture()); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return std({ map: t, roughness: .9 }); });
-export function buildItem(kind, w, d, h, color, photo) { const B = new Build(); MAKE[kind](B, { w, d, h, c: color, photo }); return B.done(); }
+export function buildItem(kind, w, d, h, color, photo, model, turn) { if (model) { const s = loaded(model); if (s) return fit(s, w, d, h, turn); want(model); } const B = new Build(); MAKE[kind](B, { w, d, h, c: color, photo }); return B.done(); }
 export { METALS, WOODS, RUGS };
 
 // ---------- drawn textures ----------

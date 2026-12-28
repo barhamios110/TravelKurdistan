@@ -5,11 +5,12 @@ import { promises as fs, createReadStream, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { make3d } from './make3d.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), DATA = path.resolve(process.env.DATA_DIR || path.join(ROOT, 'server', 'data'));
 const PORT = process.env.PORT || 8080, INVITE = process.env.INVITE_CODE || '', TRUST = process.env.TRUST_PROXY === '1';
-for (const d of ['shops', 'orders', 'rooms']) mkdirSync(path.join(DATA, d), { recursive: true });
-const OPEN = ['index.html', 'js', 'assets', 'vendor']; // the only things visitors can download
+for (const d of ['shops', 'orders', 'rooms', 'stats']) mkdirSync(path.join(DATA, d), { recursive: true });
+const OPEN = ['index.html', 'privacy.html', 'js', 'assets', 'vendor']; // the only things visitors can download
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2', txt: 'text/plain; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webmanifest: 'application/manifest+json' };
 const ID = /^[a-z0-9]{6,24}$/, rid = (n = 10) => { const a = 'abcdefghijkmnpqrstuvwxyz23456789'; return [...crypto.randomBytes(n)].map(b => a[b % a.length]).join(''); };
 const file = (k, id) => path.join(DATA, k, id + '.json');
@@ -33,11 +34,27 @@ async function auth(req) { const [id, t] = String(req.headers.authorization || '
 function product(p, id) {
   const n = Number, ok = p && /^[a-z]{2,12}$/.test(p.kind) && ['w', 'd', 'h'].every(k => n(p[k]) >= .005 && n(p[k]) <= 6) && n(p.price) >= 0 && n(p.price) < 1e10; if (!ok) return null;
   const sku = str(p.sku, 60).replace(/[^\w-]/g, ''), photo = typeof p.photo === 'string' && p.photo.length < 150000 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(p.photo) ? p.photo : undefined;
-  return { sku: sku.startsWith(id + '-') ? sku : `${id}-${sku || rid(6)}`, kind: p.kind, group: str(p.group, 12), name: { en: str(p.name?.en, 60), ckb: str(p.name?.ckb, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: Math.round(n(p.price)), colors: (Array.isArray(p.colors) ? p.colors : []).filter(c => typeof c === 'string' && /^(#[0-9a-f]{6}|[a-z]{2,12})$/i.test(c)).slice(0, 12), on: p.on === true, ex: p.ex === true, photo };
+  return { sku: sku.startsWith(id + '-') ? sku : `${id}-${sku || rid(6)}`, kind: p.kind, group: str(p.group, 12), name: { en: str(p.name?.en, 60), ckb: str(p.name?.ckb, 60) }, w: n(p.w), d: n(p.d), h: n(p.h), price: Math.round(n(p.price)), colors: (Array.isArray(p.colors) ? p.colors : []).filter(c => typeof c === 'string' && /^(#[0-9a-f]{6}|[a-z]{2,12})$/i.test(c)).slice(0, 12), on: p.on === true, ex: p.ex === true, photo, ...(typeof p.model === 'string' && /^[a-z0-9]{12}$/.test(p.model) ? { model: p.model, turn: [1, 2, 3].includes(p.turn) ? p.turn : 0 } : {}) };
 }
 const pub = s => ({ id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products.filter(p => p.on && !p.ex) });
 
+const M = make3d({ DATA, read, write, all, rid, locked, Bad });
+// how often customers put each item in a room, counted per day. No customer details are kept
+let tally = {}; const day = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+async function flush() { const T = tally; tally = {}; for (const id in T) await locked('st' + id, async () => { const f = await read('stats', id) || { days: {} }, d = f.days[day()] ??= {}; for (const k in T[id]) d[k] = (d[k] || 0) + T[id][k]; for (const k of Object.keys(f.days)) if (k < day(Date.now() - 60 * 864e5)) delete f.days[k]; await write('stats', id, f); }); }
+setInterval(() => flush().catch(console.error), 15e3).unref(); for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => flush().catch(() => {}).finally(() => process.exit(0)));
+const raw = async (req, max) => { if (!/^model\/gltf-binary/.test(req.headers['content-type'] || '')) throw new Bad(415, 'GLB files only'); let n = 0; const b = []; for await (const c of req) { n += c.length; if (n > max) throw new Bad(413, 'the 3D file is too large, 25 MB at most'); b.push(c); } return Buffer.concat(b); };
+
 const API = {
+  'POST seen': async req => { limit(req, 'seen', 300); const b = await body(req, 500), s = ID.test(String(b.shop)) && await read('shops', b.shop); if (s && pub(s).products.some(p => p.sku === b.sku)) { const c = tally[s.id] ??= Object.create(null); c[b.sku] = (c[b.sku] || 0) + 1; } return { ok: true }; },
+  'GET stats': async req => { const s = await auth(req); await flush(); const f = await read('stats', s.id), from = day(Date.now() - 29 * 864e5), n = {}; for (const [d, L] of Object.entries(f?.days || {})) if (d >= from) for (const k in L) n[k] = (n[k] || 0) + L[k]; return { adds: Object.values(n).reduce((a, b) => a + b, 0), top: Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 5) }; },
+  'GET models': async req => M.list((await auth(req)).id),
+  'POST models': async req => { limit(req, 'model', 30); const s = await auth(req); return M.start(s.id, await body(req, 13e6)); },
+  'POST modelfile': async req => { limit(req, 'model', 30); const s = await auth(req); return M.upload(s.id, new URL(req.url, 'http://x').searchParams.get('sku'), await raw(req, 25e6)); },
+  'POST close': async req => { // the shop deletes its own account and everything in it
+    limit(req, 'login', 20); const s = await auth(req), b = await body(req, 5e3), k = await scrypt(String(b.password || '').slice(0, 200), s.salt); if (!crypto.timingSafeEqual(k, Buffer.from(s.pass, 'hex'))) throw new Bad(403, 'wrong password');
+    return locked(s.id, async () => { delete tally[s.id]; await M.wipe(s.id); for (const o of await all('orders')) if (o.shop === s.id) await fs.rm(file('orders', o.id), { force: true }); await fs.rm(file('stats', s.id), { force: true }); await fs.rm(file('shops', s.id), { force: true }); return { ok: true }; });
+  },
   'GET health': async () => ({ ok: true, app: 'malakam', join: !!INVITE }),
   'GET shops': async () => (await all('shops')).map(pub).filter(s => s.products.length),
   'POST join': async req => {
@@ -53,8 +70,8 @@ const API = {
   'GET shop': async req => { const s = await auth(req); return { id: s.id, name: s.name, city: s.city, phone: s.phone, products: s.products }; },
   'PUT shop': async req => {
     const id = (await auth(req)).id, b = await body(req, 12e6); if (!Array.isArray(b.products) || b.products.length > 500) throw new Bad(400, 'up to 500 items');
-    const L = b.products.map(p => product(p, id)); if (L.some(p => !p)) throw new Bad(400, 'an item has a wrong size or price');
-    return locked(id, async () => { const s = await read('shops', id); s.products = L; s.phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); s.city = str(b.city, 40); await write('shops', id, s); return { ok: true, saved: L.length }; });
+    const L = b.products.map(p => product(p, id)); if (L.some(p => !p)) throw new Bad(400, 'an item has a wrong size or price'); for (const p of L) if (p.model && !await M.owns(id, p.model)) { delete p.model; delete p.turn; }
+    return locked(id, async () => { const s = await read('shops', id); if (!s) throw new Bad(401, 'please log in'); s.products = L; s.phone = str(b.phone, 20).replace(/[^\d+ ]/g, ''); s.city = str(b.city, 40); await write('shops', id, s); return { ok: true, saved: L.length }; });
   },
   'POST rooms': async req => { limit(req, 'room', 40); const b = await body(req, 2e5), id = rid(12); if (!b.room || typeof b.room !== 'object') throw new Bad(400, 'no room'); await write('rooms', id, { room: b.room, at: Date.now() }); return { id }; },
   'POST orders': async req => {
@@ -69,15 +86,19 @@ async function api(req, parts) {
   const key = `${req.method} ${parts[0]}`; if (parts.length === 1 && Object.hasOwn(API, key)) return API[key](req);
   if (key === 'GET rooms' && parts.length === 2) { const r = await read('rooms', parts[1]); if (!r) throw new Bad(404, 'no such room'); return r; }
   if (key === 'POST orders' && parts[2] === 'done') { const s = await auth(req), o = await read('orders', parts[1]); if (!o || o.shop !== s.id) throw new Bad(404, 'no such request'); const b = await body(req, 1e3); o.done = b.done === true; await write('orders', o.id, o); return { ok: true }; }
+  if (parts[0] === 'models' && ID.test(parts[1] || '')) { const s = await auth(req); if (req.method === 'PUT' && parts.length === 2) return M.replace(s.id, parts[1], await raw(req, 25e6)); if (req.method === 'POST' && parts[2] === 'drop') return M.drop(s.id, parts[1]); }
   throw new Bad(404, 'not found');
 }
+const APPS = ['capacitor://localhost', 'https://localhost']; // the iPhone and Android apps
 export const server = http.createServer(async (req, res) => {
   res.setHeader('X-Content-Type-Options', 'nosniff'); res.setHeader('Referrer-Policy', 'same-origin');
+  const from = req.headers.origin; if (APPS.includes(from)) { res.setHeader('Access-Control-Allow-Origin', from); res.setHeader('Vary', 'Origin'); if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Methods': 'GET, POST, PUT', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Max-Age': '86400' }); return res.end(); } }
   const json = (c, v) => { if (!res.headersSent) res.writeHead(c, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(v)); };
   try {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (p.startsWith('/api/')) return json(200, await api(req, p.slice(5).split('/')));
     if (!['GET', 'HEAD'].includes(req.method)) throw new Bad(405, 'no');
+    const m = /^\/models\/([a-z0-9]{12})\.glb$/.exec(p); if (m) { const f = M.file(m[1]), st = await fs.stat(f).catch(() => null); if (!st) throw new Bad(404, 'not found'); const tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`; res.setHeader('ETag', tag); res.setHeader('Cache-Control', 'public, max-age=3600'); if (req.headers['if-none-match'] === tag) { res.writeHead(304); return res.end(); } res.writeHead(200, { 'Content-Type': 'model/gltf-binary', 'Content-Length': st.size }); if (req.method === 'HEAD') return res.end(); return void createReadStream(f).pipe(res); }
     const rel = path.posix.normalize(p).replace(/^\/+/, '') || 'index.html', f = path.resolve(ROOT, rel); if (!OPEN.includes(rel.split('/')[0]) || !f.startsWith(ROOT + path.sep) || rel.includes('\\')) throw new Bad(404, 'not found');
     const st = await fs.stat(f).catch(() => null); if (!st?.isFile()) throw new Bad(404, 'not found'); const tag = `"${st.size.toString(36)}-${Math.round(st.mtimeMs).toString(36)}"`;
     res.setHeader('ETag', tag); res.setHeader('Cache-Control', /^(assets|vendor)/.test(rel) ? 'public, max-age=604800' : 'no-cache'); if (req.headers['if-none-match'] === tag) { res.writeHead(304); return res.end(); }

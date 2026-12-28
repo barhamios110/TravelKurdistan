@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Malakam</string>
+    <string name="title_activity_main">Malakam</string>
+    <string name="package_name">com.malakam.app</string>
+    <string name="custom_url_scheme">com.malakam.app</string>
+</resources>

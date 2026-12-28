@@ -61,7 +61,7 @@ const frameMat = new THREE.MeshStandardMaterial({ color: '#efeeea', roughness: .
 const doorMat = new THREE.MeshStandardMaterial({ color: '#dedad2', roughness: .5 }), steel = new THREE.MeshStandardMaterial({ color: '#8d8c88', metalness: 1, roughness: .3 });
 const ghost = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.FrontSide }), sky = new THREE.MeshBasicMaterial({ color: '#dfeaf2', toneMapped: false });
 const bx = (w, h, d, x, y, z, m) => { const e = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); e.position.set(x, y, z); e.receiveShadow = true; return e; };
-const free = o => o && o.traverse(e => e.geometry && e.geometry.dispose());
+const free = o => o && o.traverse(e => e.geometry && !e.geometry.userData.shared && e.geometry.dispose());
 
 export function setRoom(s, refit) {
   S = s; if (shell) { scene.remove(shell, ghosts); free(shell); free(ghosts); }
@@ -129,7 +129,7 @@ export function syncItems(list) { // [{id, key, kind, w, d, h, color, x, y, z, r
   const seen = new Set();
   for (const i of list) {
     seen.add(i.id); let o = items.get(i.id);
-    if (!o || o.key !== i.key) { if (o) { itemsG.remove(o.g); free(o.g); } o = { key: i.key, g: buildItem(i.kind, i.w, i.d, i.h, i.color, i.photo) }; o.g.userData.item = i.id; itemsG.add(o.g); items.set(i.id, o); }
+    if (!o || o.key !== i.key) { if (o) { itemsG.remove(o.g); free(o.g); } o = { key: i.key, g: buildItem(i.kind, i.w, i.d, i.h, i.color, i.photo, i.model, i.turn) }; o.g.userData.item = i.id; itemsG.add(o.g); items.set(i.id, o); }
     o.kind = i.kind; o.h = i.h; o.wall = i.wall; o.g.position.set(i.x, i.y, i.z); o.g.rotation.y = i.r;
   }
   for (const [id, o] of items) if (!seen.has(id)) { itemsG.remove(o.g); free(o.g); items.delete(id); }
@@ -221,7 +221,7 @@ export function queueThumb(p, color, cb) { thumbs.push({ p, color, cb }); }
 export const clearThumbs = () => { thumbs = []; };
 function thumb({ p, color, cb }) {
   if (!ts) { ts = new THREE.Scene(); ts.environment = scene.environment; ts.environmentIntensity = .42; tc = new THREE.PerspectiveCamera(20, 1, .1, 60); const L = new THREE.DirectionalLight('#fff6ea', 2.0); L.position.set(3, 5, 4); ts.add(L); }
-  const g = buildItem(p.kind, p.w, p.d, p.h, color, p.photo); g.traverse(m => { m.castShadow = m.receiveShadow = false; }); ts.add(g);
+  const g = buildItem(p.kind, p.w, p.d, p.h, color, p.photo, p.model, p.turn); ts.add(g);
   const bb = new THREE.Box3().setFromObject(g), c = bb.getCenter(new THREE.Vector3()), r = bb.getSize(new THREE.Vector3()).length() / 2, flat = p.kind === 'rug';
   tc.position.copy(c).add(new THREE.Vector3(.55, flat ? 1.3 : .5, 1).setLength(r / Math.sin(10 * Math.PI / 180) * .93)); tc.lookAt(c);
   R.setPixelRatio(1); R.setSize(200, 200, false); R.setRenderTarget(null); R.setClearColor(0, 0); const bg = ts.background; ts.background = new THREE.Color('#f1e4e0'); R.render(ts, tc); ts.background = bg; const u = canvas.toDataURL('image/jpeg', .88);
