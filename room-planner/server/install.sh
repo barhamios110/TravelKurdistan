@@ -5,8 +5,9 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run this as root (sudo)."; exit 1; }
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd); APP=/opt/malakam; DATA=/var/lib/malakam; ENVF=/etc/malakam.env; NODE_V=v22.12.0
 [ -f "$SRC/index.html" ] || { echo "index.html is missing, unpack the zip again."; exit 1; }
-id malakam >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin malakam
-install -d -m 755 "$APP"; install -d -m 700 -o malakam -g malakam "$DATA"; install -d -m 700 /var/backups/malakam
+# its own user, not "malakam": a hosting panel may give that name to the website
+id malakam-app >/dev/null 2>&1 || useradd --system --user-group --home-dir "$DATA" --shell /usr/sbin/nologin malakam-app
+install -d -m 755 "$APP"; install -d -m 700 "$DATA"; install -d -m 700 /var/backups/malakam
 
 # Node: use a good one already on the server, otherwise a private copy that no other site sees
 NODE=""; for n in /usr/bin/node /usr/local/bin/node "$APP/node/bin/node"; do if [ -x "$n" ] && [ "$("$n" -p 'process.versions.node.split(".")[0]')" -ge 20 ]; then NODE=$n; break; fi; done
@@ -34,8 +35,8 @@ cat > /etc/systemd/system/malakam.service <<U
 Description=Malakam room planner
 After=network.target
 [Service]
-User=malakam
-Group=malakam
+User=malakam-app
+Group=malakam-app
 EnvironmentFile=$ENVF
 ExecStart=$NODE $APP/server/server.js
 Restart=always
@@ -65,6 +66,7 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 U
+systemctl stop malakam.service 2>/dev/null || true; chown -R malakam-app:malakam-app "$DATA"
 systemctl daemon-reload; systemctl enable --quiet malakam.service malakam-backup.timer; systemctl restart malakam.service; systemctl start malakam-backup.timer
 for i in $(seq 1 20); do curl -fsS "http://127.0.0.1:$PORT/api/health" 2>/dev/null | grep -q malakam && OK=1 && break; sleep .5; done
 [ "${OK:-}" = 1 ] || { echo "Malakam did not start. Send this to Claude:"; journalctl -u malakam -n 20 --no-pager; exit 1; }
